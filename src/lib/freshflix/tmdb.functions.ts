@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import * as catalog from "./movie-catalog";
+import { isStudioMovie, studioDetail, studioRows, studioSearch } from "@/studio/server/public-movies";
 
 export type { MediaKind, MediaCardData, MediaDetail } from "./movie-catalog";
 
@@ -7,7 +8,11 @@ type DataOf<F> = F extends (input: { data: infer I }) => unknown ? I : never;
 // The catalog validates its own input; these wrappers only cross the network boundary.
 const pass = <F,>() => (d: unknown) => d as DataOf<F>;
 
-export const getHome = createServerFn({ method: "GET" }).handler(() => catalog.getHome());
+export const getHome = createServerFn({ method: "GET" }).handler(async () => {
+  // Movies published in the Studio come first; the bundled shelves follow unchanged.
+  const [home, studio] = await Promise.all([catalog.getHome(), studioRows()]);
+  return studio.length ? { ...home, rows: [...studio, ...home.rows] } : home;
+});
 export const getHomeMore = createServerFn({ method: "GET" }).handler(() => catalog.getHomeMore());
 export const getExplorePage = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getExplorePage>())
@@ -20,14 +25,20 @@ export const getCategoryPage = createServerFn({ method: "GET" })
   .handler(({ data }) => catalog.getCategoryPage({ data }));
 export const searchMedia = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.searchMedia>())
-  .handler(({ data }) => catalog.searchMedia({ data }));
+  .handler(async ({ data }) => {
+    const [studio, found] = await Promise.all([studioSearch(data.q), catalog.searchMedia({ data })]);
+    return [...studio, ...found];
+  });
 export const getDetail = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getDetail>())
-  .handler(({ data }) => catalog.getDetail({ data }));
+  .handler(({ data }) => data.kind === "movie" && isStudioMovie(data.id) ? studioDetail(data.id) : catalog.getDetail({ data }));
 export const getLocalDetail = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getLocalDetail>())
-  .handler(({ data }) => catalog.getLocalDetail({ data }));
+  .handler(({ data }) => isStudioMovie(data.id) ? studioDetail(data.id) : catalog.getLocalDetail({ data }));
 export const searchLocalCatalog = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.searchLocalCatalog>())
-  .handler(({ data }) => catalog.searchLocalCatalog({ data }));
+  .handler(async ({ data }) => {
+    const [studio, found] = await Promise.all([studioSearch(data.q), catalog.searchLocalCatalog({ data })]);
+    return { ...found, cards: [...studio, ...found.cards] };
+  });
 export const getSeriesList = createServerFn({ method: "GET" }).handler(() => catalog.getSeriesList());

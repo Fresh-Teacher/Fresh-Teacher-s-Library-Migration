@@ -20,6 +20,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RadioRouteImport } from './routes/radio'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as StudioRouteImport } from './routes/studio'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as DocSlugRouteImport } from './routes/doc.$slug'
 import { Route as FreshflixIndexRouteImport } from './routes/freshflix.index'
@@ -50,6 +51,7 @@ import { Route as RadioTop100RouteImport } from './routes/radio.top-100'
 import { Route as RadioTop10RouteImport } from './routes/radio.top10'
 import { Route as ApiPublicMovieDataRouteImport } from './routes/api/public/movie-data'
 import { Route as ApiPublicTestDocumentRouteImport } from './routes/api/public/test-document'
+import { Route as ApiStudioSplatRouteImport } from './routes/api/studio/$'
 import { Route as FreshflixCategorySlugRouteImport } from './routes/freshflix.category.$slug'
 import { Route as FreshflixEducationSlugRouteImport } from './routes/freshflix.education.$slug'
 import { Route as FreshflixLessonIdRouteImport } from './routes/freshflix.lesson.$id'
@@ -63,6 +65,7 @@ import { Route as RadioArtistArtistIdRouteImport } from './routes/radio.artist.$
 import { Route as RadioGenresKadongoKamuRouteImport } from './routes/radio.genres_.kadongo-kamu'
 import { Route as RadioMixMixIdRouteImport } from './routes/radio.mix.$mixId'
 import { Route as ApiPublicSongFileNameRouteImport } from './routes/api.public.song-file.$name'
+import { Route as ApiPublicStudioSplatRouteImport } from './routes/api/public/studio/$'
 import { Route as ApiPublicTestDocumentNameRouteImport } from './routes/api/public/test-document_.$name'
 import { Route as RadioSongArtistIdSongIdRouteImport } from './routes/radio.song.$artistId.$songId'
 
@@ -119,6 +122,11 @@ const SearchRoute = SearchRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -271,6 +279,11 @@ const ApiPublicTestDocumentRoute = ApiPublicTestDocumentRouteImport.update({
   path: '/api/public/test-document',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStudioSplatRoute = ApiStudioSplatRouteImport.update({
+  id: '/api/studio/$',
+  path: '/api/studio/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FreshflixCategorySlugRoute = FreshflixCategorySlugRouteImport.update({
   id: '/category/$slug',
   path: '/category/$slug',
@@ -336,6 +349,11 @@ const ApiPublicSongFileNameRoute = ApiPublicSongFileNameRouteImport.update({
   path: '/api/public/song-file/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStudioSplatRoute = ApiPublicStudioSplatRouteImport.update({
+  id: '/api/public/studio/$',
+  path: '/api/public/studio/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTestDocumentNameRoute =
   ApiPublicTestDocumentNameRouteImport.update({
     id: '/api/public/test-document_/$name',
@@ -360,6 +378,7 @@ export interface FileRoutesByFullPath {
   '/radio': typeof RadioRouteWithChildren
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/doc/$slug': typeof DocSlugRoute
   '/freshflix/about': typeof FreshflixAboutRoute
@@ -390,6 +409,7 @@ export interface FileRoutesByFullPath {
   '/radio/': typeof RadioIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/freshflix/category/$slug': typeof FreshflixCategorySlugRoute
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
@@ -403,6 +423,7 @@ export interface FileRoutesByFullPath {
   '/radio/genres/kadongo-kamu': typeof RadioGenresKadongoKamuRoute
   '/radio/mix/$mixId': typeof RadioMixMixIdRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document/$name': typeof ApiPublicTestDocumentNameRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
 }
@@ -415,6 +436,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/doc/$slug': typeof DocSlugRoute
   '/freshflix/about': typeof FreshflixAboutRoute
@@ -445,6 +467,7 @@ export interface FileRoutesByTo {
   '/radio': typeof RadioIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/freshflix/category/$slug': typeof FreshflixCategorySlugRoute
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
@@ -458,6 +481,7 @@ export interface FileRoutesByTo {
   '/radio/genres/kadongo-kamu': typeof RadioGenresKadongoKamuRoute
   '/radio/mix/$mixId': typeof RadioMixMixIdRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document/$name': typeof ApiPublicTestDocumentNameRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
 }
@@ -474,6 +498,7 @@ export interface FileRoutesById {
   '/radio': typeof RadioRouteWithChildren
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/doc/$slug': typeof DocSlugRoute
   '/freshflix/about': typeof FreshflixAboutRoute
@@ -504,6 +529,7 @@ export interface FileRoutesById {
   '/radio/': typeof RadioIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/freshflix/category/$slug': typeof FreshflixCategorySlugRoute
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
@@ -517,6 +543,7 @@ export interface FileRoutesById {
   '/radio/genres_/kadongo-kamu': typeof RadioGenresKadongoKamuRoute
   '/radio/mix/$mixId': typeof RadioMixMixIdRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document_/$name': typeof ApiPublicTestDocumentNameRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
 }
@@ -534,6 +561,7 @@ export interface FileRouteTypes {
     | '/radio'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/doc/$slug'
     | '/freshflix/about'
@@ -564,6 +592,7 @@ export interface FileRouteTypes {
     | '/radio/'
     | '/api/public/movie-data'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/freshflix/category/$slug'
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
@@ -577,6 +606,7 @@ export interface FileRouteTypes {
     | '/radio/genres/kadongo-kamu'
     | '/radio/mix/$mixId'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document/$name'
     | '/radio/song/$artistId/$songId'
   fileRoutesByTo: FileRoutesByTo
@@ -589,6 +619,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/doc/$slug'
     | '/freshflix/about'
@@ -619,6 +650,7 @@ export interface FileRouteTypes {
     | '/radio'
     | '/api/public/movie-data'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/freshflix/category/$slug'
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
@@ -632,6 +664,7 @@ export interface FileRouteTypes {
     | '/radio/genres/kadongo-kamu'
     | '/radio/mix/$mixId'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document/$name'
     | '/radio/song/$artistId/$songId'
   id:
@@ -647,6 +680,7 @@ export interface FileRouteTypes {
     | '/radio'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/doc/$slug'
     | '/freshflix/about'
@@ -677,6 +711,7 @@ export interface FileRouteTypes {
     | '/radio/'
     | '/api/public/movie-data'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/freshflix/category/$slug'
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
@@ -690,6 +725,7 @@ export interface FileRouteTypes {
     | '/radio/genres_/kadongo-kamu'
     | '/radio/mix/$mixId'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document_/$name'
     | '/radio/song/$artistId/$songId'
   fileRoutesById: FileRoutesById
@@ -706,13 +742,16 @@ export interface RootRouteChildren {
   RadioRoute: typeof RadioRouteWithChildren
   SearchRoute: typeof SearchRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  StudioRoute: typeof StudioRoute
   TermsRoute: typeof TermsRoute
   DocSlugRoute: typeof DocSlugRoute
   MoreRepoRoute: typeof MoreRepoRoute
   NewDocumentsCategoryRoute: typeof NewDocumentsCategoryRoute
   ApiPublicMovieDataRoute: typeof ApiPublicMovieDataRoute
   ApiPublicTestDocumentRoute: typeof ApiPublicTestDocumentRoute
+  ApiStudioSplatRoute: typeof ApiStudioSplatRoute
   ApiPublicSongFileNameRoute: typeof ApiPublicSongFileNameRoute
+  ApiPublicStudioSplatRoute: typeof ApiPublicStudioSplatRoute
   ApiPublicTestDocumentNameRoute: typeof ApiPublicTestDocumentNameRoute
 }
 
@@ -793,6 +832,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -1005,6 +1051,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicTestDocumentRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/studio/$': {
+      id: '/api/studio/$'
+      path: '/api/studio/$'
+      fullPath: '/api/studio/$'
+      preLoaderRoute: typeof ApiStudioSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/freshflix/category/$slug': {
       id: '/freshflix/category/$slug'
       path: '/category/$slug'
@@ -1094,6 +1147,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/song-file/$name'
       fullPath: '/api/public/song-file/$name'
       preLoaderRoute: typeof ApiPublicSongFileNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/studio/$': {
+      id: '/api/public/studio/$'
+      path: '/api/public/studio/$'
+      fullPath: '/api/public/studio/$'
+      preLoaderRoute: typeof ApiPublicStudioSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/test-document_/$name': {
@@ -1225,13 +1285,16 @@ const rootRouteChildren: RootRouteChildren = {
   RadioRoute: RadioRouteWithChildren,
   SearchRoute: SearchRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  StudioRoute: StudioRoute,
   TermsRoute: TermsRoute,
   DocSlugRoute: DocSlugRoute,
   MoreRepoRoute: MoreRepoRoute,
   NewDocumentsCategoryRoute: NewDocumentsCategoryRoute,
   ApiPublicMovieDataRoute: ApiPublicMovieDataRoute,
   ApiPublicTestDocumentRoute: ApiPublicTestDocumentRoute,
+  ApiStudioSplatRoute: ApiStudioSplatRoute,
   ApiPublicSongFileNameRoute: ApiPublicSongFileNameRoute,
+  ApiPublicStudioSplatRoute: ApiPublicStudioSplatRoute,
   ApiPublicTestDocumentNameRoute: ApiPublicTestDocumentNameRoute,
 }
 export const routeTree = rootRouteImport
