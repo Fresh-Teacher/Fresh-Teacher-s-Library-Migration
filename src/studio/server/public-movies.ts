@@ -5,7 +5,7 @@ import type { MediaCardData, MediaDetail } from "@/lib/freshflix/movie-catalog";
 import { FEED_PAGE_SIZE } from "@/lib/freshflix/feed-config";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { studioEnv, type Env } from "./env";
-import { connected, episodes, freshLink, onSite } from "./reelplexi";
+import { connected, details, episodes, freshLink, onSite } from "./reelplexi";
 import { fail, getSetting, withinLimit } from "./util";
 
 // Bundled movies use ids down to about -4.3 billion and TMDB uses positive ids, so these two ranges are free.
@@ -277,7 +277,8 @@ async function showDetail(env: Env, id: number): Promise<MediaDetail> {
     ).results
       .filter(isNewShow)
       .map((x) => ({ ...showCard(x), overview: "" }));
-  const c = showCard(t);
+  const more = t.description ? null : await details(env, "series", t.provider_id).catch(() => null);
+  const c = showCard({ ...t, description: more?.description || t.description });
   return {
     ...c,
     genres: JSON.parse(t.genres) as string[],
@@ -321,11 +322,12 @@ export async function studioDetail(
         t,
         `movie/${encodeURIComponent(t.provider_id)}`,
       ),
-      c = apiCard(t);
+      more = t.description ? null : await details(env, "movies", t.provider_id).catch(() => null),
+      c = apiCard({ ...t, description: more?.description || t.description });
     return {
       ...c,
       genres: JSON.parse(t.genres) as string[],
-      runtime: runtime(t.minutes),
+      runtime: runtime(t.minutes ?? more?.minutes ?? null),
       tagline: "",
       trailerKey: null,
       cast: [],

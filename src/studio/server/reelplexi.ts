@@ -194,7 +194,7 @@ async function store(env: Env, kind: Kind, raws: Raw[]) {
           )
         : env.DB.prepare(
             `INSERT INTO catalog_items(provider_id,title,year,minutes,language,genres,description,poster_url,vj,tmdb_id,match_key,on_site,first_seen_at,synced_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(provider_id) DO UPDATE SET title=excluded.title,year=excluded.year,minutes=COALESCE(excluded.minutes,minutes),description=CASE WHEN excluded.description='' THEN description ELSE excluded.description END,poster_url=CASE WHEN excluded.poster_url='' THEN poster_url ELSE excluded.poster_url END,vj=CASE WHEN excluded.vj='' THEN vj ELSE excluded.vj END,match_key=excluded.match_key,on_site=excluded.on_site,synced_at=excluded.synced_at`,
+    ON CONFLICT(provider_id) DO UPDATE SET title=excluded.title,year=COALESCE(excluded.year,year),minutes=COALESCE(excluded.minutes,minutes),description=CASE WHEN excluded.description='' THEN description ELSE excluded.description END,poster_url=CASE WHEN excluded.poster_url='' THEN poster_url ELSE excluded.poster_url END,vj=CASE WHEN excluded.vj='' THEN vj ELSE excluded.vj END,match_key=excluded.match_key,on_site=excluded.on_site,synced_at=excluded.synced_at`,
           ).bind(
             i.id,
             i.title,
@@ -375,6 +375,31 @@ export async function advance(env: Env) {
 
 /** The parts of Reelplexi that play or download one title. `path` is "movie/12" or "tv/34/1/2" (series, season, episode). */
 type Link = { url: string; hls: boolean } | { error: string };
+/** Most links do not say what they hold, so the first bytes are read, as his own website (the address allowed for the key). */
+async function looksLikePlaylist(env: Env, url: string): Promise<boolean | null> {
+  const site = await origin(env);
+  const res = await fetch(url, {
+    headers: { range: "bytes=0-1023", ...(site ? { origin: site, referer: `${site}/` } : {}) },
+  });
+  const type = res.headers.get("content-type") || "";
+  const reader = res.body?.getReader(),
+    chunk = res.ok ? (await reader?.read())?.value : undefined;
+  const start = chunk ? new TextDecoder().decode(chunk.slice(0, 200)) : "";
+  await reader?.cancel().catch(() => undefined);
+  if (!res.ok || /json|html/i.test(type) || !chunk) {
+    console.error(
+      JSON.stringify({ event: "stream_link_refused", status: res.status, type, start }),
+    );
+    return null;
+  }
+  return /mpegurl/i.test(type) || start.trimStart().startsWith("#EXTM3U");
+}
+/** The movie list has no descriptions; they are read when a title is first opened, then kept. */
+export async function details(env: Env, kind: Kind, id: string) {
+  const m = normalize(one(await call(env, `/${kind}/${encodeURIComponent(id)}`)));
+  if (m) await store(env, kind, [{ ...m, poster_url: m.poster, tmdb_id: m.tmdbId }]);
+  return m;
+}
 async function mediaLink(env: Env, path: string, what: "stream" | "download"): Promise<Link> {
   try {
     const b = one(await call(env, `/${what}/${path}`)),
@@ -385,6 +410,11 @@ async function mediaLink(env: Env, path: string, what: "stream" | "download"): P
     if (!/^https:\/\//i.test(url)) return { error: `Reelplexi returned no ${what} link` };
     if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))
       return { error: "The link contained the API key, so it was refused" };
+    if (what === "stream" && !/\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(url)) {
+      const hls = await looksLikePlaylist(env, url);
+      if (hls === null) return { error: "Reelplexi's video link did not open" };
+      return { url, hls };
+    }
     return { url, hls: /\.m3u8(\?|$)/i.test(url) || /mpegurl/i.test(s(b.type || b.format)) };
   } catch (e) {
     return { error: (e as Error).message };
@@ -486,7 +516,7 @@ async function testAll(env: Env) {
   const link = async (path: string, what: "stream" | "download") => {
     const l = await mediaLink(env, path, what);
     if ("error" in l) throw Error(l.error);
-    return "Works";
+    return l.hls ? "Works (HLS video)" : "Works (video file)";
   };
   let movie = "",
     show = "";

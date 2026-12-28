@@ -9,6 +9,11 @@ import { crossSite, fail, getSetting, int, j, now, readJson, setSetting } from "
 /** What the website reads: only movies that were published in the Studio. */
 async function publicApi(env: Env, r: Request, url: URL): Promise<Response | null> {
   const p = url.pathname;
+  if (p === "/api/public/studio/tick" && r.method === "POST") {
+    await tidy(env);
+    await advance(env);
+    return j({ ok: true });
+  }
   if (p === "/api/public/studio/event" && r.method === "POST") return collect(env, r);
   if (
     p.startsWith("/api/public/studio/media/posters/") &&

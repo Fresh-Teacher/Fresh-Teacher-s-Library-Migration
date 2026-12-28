@@ -6,5 +6,6 @@
   "ratelimits": [
     { "name": "EVENT_LIMIT", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } }
   ],
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }
