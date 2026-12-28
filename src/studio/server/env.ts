@@ -46,7 +46,11 @@ export interface Env {
   CATALOG_API_BASE?: string;
   /** Reelplexi key created for Fresh TV. A Cloudflare secret; never stored in code or the database. */
   CATALOG_API_KEY?: string;
+  /** The same key under the name it was saved with in the Cloudflare dashboard. */
+  "Reelplexi-API-KEY"?: string;
 }
+export const catalogKey = (env: Env) =>
+  (env.CATALOG_API_KEY || env["Reelplexi-API-KEY"] || "").trim();
 type Runtime = Request & {
   runtime?: {
     cloudflare?: { env?: Partial<Env>; context?: { waitUntil(p: Promise<unknown>): void } };

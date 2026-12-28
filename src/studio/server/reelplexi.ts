@@ -1,7 +1,7 @@
 /** Reelplexi connection, adapted from Fast Movies lib/reelplexi.ts and lib/catalog-sync.ts.
  * Uses the key created for this client (Cloudflare secret CATALOG_API_KEY) and always identifies itself as this
  * client's own Studio address, never as another website. The key never leaves the server. */
-import type { Env } from "./env";
+import { catalogKey, type Env } from "./env";
 import type { Manager } from "./auth";
 import { audit, fail, getSetting, j, matchKey, now, readJson, setSetting, str } from "./util";
 
@@ -22,7 +22,7 @@ const list = (b: any): Raw[] =>
             ? b.data.movies
             : [];
 const one = (b: any): Raw => (b?.data && !Array.isArray(b.data) ? b.data : b?.movie || b);
-export const connected = (env: Env) => !!env.CATALOG_API_KEY?.trim();
+export const connected = (env: Env) => !!catalogKey(env);
 
 export function normalize(m: Raw) {
   const id = s(m?.id ?? m?.movie_id),
@@ -58,7 +58,7 @@ export function normalize(m: Raw) {
 }
 const origin = async (env: Env) => await getSetting(env, "studio_origin");
 async function call(env: Env, path: string): Promise<any> {
-  const key = env.CATALOG_API_KEY?.trim();
+  const key = catalogKey(env);
   if (!key)
     throw Object.assign(
       Error("Reelplexi is not connected yet. Add the CATALOG_API_KEY secret in Cloudflare."),
@@ -273,7 +273,11 @@ export async function advance(env: Env) {
   if (!connected(env)) return;
   const st = await syncState(env);
   if (st.status === "running") {
-    for (let i = 0; i < 3; i++) if ((await syncStep(env)).status !== "running") break;
+    // About 20 seconds of work per visit: Cloudflare ends background work after 30.
+    for (const until = now() + 20_000; now() < until; ) {
+      const before = await syncState(env);
+      if (before.lockUntil > now() || (await syncStep(env)).status !== "running") break;
+    }
     return;
   }
   // A provider outage pauses the import; try again after 15 minutes.
@@ -308,7 +312,7 @@ export async function streamLink(
     const b = one(await call(env, `/stream/movie/${encodeURIComponent(id)}`)),
       url = s(b?.stream_url || b?.url);
     if (!/^https:\/\//i.test(url)) return { error: "Reelplexi returned no video for this movie" };
-    if (url.includes(env.CATALOG_API_KEY!.trim()) || /[?&](?:api_key|key)=/i.test(url))
+    if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))
       return { error: "The video link contained the API key, so it was refused" };
     return { url, hls: /\.m3u8(\?|$)/i.test(url) || /mpegurl/i.test(s(b.type || b.format)) };
   } catch (e) {
