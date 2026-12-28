@@ -375,25 +375,6 @@ export async function advance(env: Env) {
 
 /** The parts of Reelplexi that play or download one title. `path` is "movie/12" or "tv/34/1/2" (series, season, episode). */
 type Link = { url: string; hls: boolean } | { error: string };
-/** Most links do not say what they hold, so the first bytes are read, as his own website (the address allowed for the key). */
-async function looksLikePlaylist(env: Env, url: string): Promise<boolean | null> {
-  const site = await origin(env);
-  const res = await fetch(url, {
-    headers: { range: "bytes=0-1023", ...(site ? { origin: site, referer: `${site}/` } : {}) },
-  });
-  const type = res.headers.get("content-type") || "";
-  const reader = res.body?.getReader(),
-    chunk = res.ok ? (await reader?.read())?.value : undefined;
-  const start = chunk ? new TextDecoder().decode(chunk.slice(0, 200)) : "";
-  await reader?.cancel().catch(() => undefined);
-  if (!res.ok || /json|html/i.test(type) || !chunk) {
-    console.error(
-      JSON.stringify({ event: "stream_link_refused", status: res.status, type, start }),
-    );
-    return null;
-  }
-  return /mpegurl/i.test(type) || start.trimStart().startsWith("#EXTM3U");
-}
 /** The movie list has no descriptions; they are read when a title is first opened, then kept. */
 export async function details(env: Env, kind: Kind, id: string) {
   const m = normalize(one(await call(env, `/${kind}/${encodeURIComponent(id)}`)));
@@ -410,11 +391,8 @@ async function mediaLink(env: Env, path: string, what: "stream" | "download"): P
     if (!/^https:\/\//i.test(url)) return { error: `Reelplexi returned no ${what} link` };
     if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))
       return { error: "The link contained the API key, so it was refused" };
-    if (what === "stream" && !/\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(url)) {
-      const hls = await looksLikePlaylist(env, url);
-      if (hls === null) return { error: "Reelplexi's video link did not open" };
-      return { url, hls };
-    }
+    // Reelplexi sends whole video files (MP4 or MKV) through its own protected address, which only opens for
+    // a viewer's browser on this website. A playlist is the exception and says so.
     return { url, hls: /\.m3u8(\?|$)/i.test(url) || /mpegurl/i.test(s(b.type || b.format)) };
   } catch (e) {
     return { error: (e as Error).message };
