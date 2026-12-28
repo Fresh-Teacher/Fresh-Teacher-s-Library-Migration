@@ -30,6 +30,8 @@ async function publicApi(env: Env, r: Request, url: URL): Promise<Response | nul
       : new Response("Not found", { status: 404 });
   }
   if (!p.startsWith("/api/public/studio/")) return null;
+  // Temporary: shows how Reelplexi answers a browser on this website. Remove once playing is confirmed.
+  if (p === "/api/public/studio/playcheck") return playCheck();
   const media = await apiMedia(env, r, p);
   if (media) return media;
   const o = r.headers.get("origin") || "",
@@ -60,6 +62,25 @@ async function publicApi(env: Env, r: Request, url: URL): Promise<Response | nul
     return j({ movies: own }, 200, { ...cors, "Cache-Control": "public, max-age=60" });
   }
   return fail("Not found", 404);
+}
+
+function playCheck(): Response {
+  const html = `<!doctype html><meta charset=utf-8><title>Play check</title><body><pre id=o></pre>
+<p><a id=n href="/api/public/studio/play/movie/4.mp4">open video</a> <a id=e href="/api/public/studio/play/tv/1/1/1.mp4">open episode</a></p><div id=v></div>
+<script>
+const o=document.getElementById('o'),log=(...a)=>o.textContent+=a.join(' ')+'\\n';
+const hide=t=>t.replace(/eyJ[\\w.-]+/g,'[token]').replace(/sk_live_\\w+/g,'[key]').slice(0,300);
+const one=(n,opt)=>fetch('/api/public/studio/play/movie/4.mp4',{headers:{Range:'bytes=0-200'},...opt}).then(async r=>{const b=await r.clone().arrayBuffer().catch(()=>new ArrayBuffer(0));log(n,r.status,r.headers.get('content-type'),new URL(r.url).host,r.ok?[...new Uint8Array(b).slice(0,12)].map(x=>x.toString(16)).join(' '):hide(new TextDecoder().decode(b)))}).catch(e=>log(n,'blocked',e.message));
+const vid=(n,set)=>new Promise(d=>{const v=document.createElement('video');v.muted=true;v.width=300;v.controls=true;set(v);v.onloadedmetadata=()=>{log(n,'OPENED',v.videoWidth+'x'+v.videoHeight,Math.round(v.duration)+'s');v.play()};v.onplaying=()=>{log(n,'PLAYING');d()};v.onerror=()=>{log(n,'ERROR',v.error.code,hide(v.error.message));d()};setTimeout(()=>{log(n,'state',v.readyState,v.networkState);d()},25000);v.src='/api/public/studio/play/movie/4.mp4';document.getElementById('v').append(v)});
+(async()=>{log(location.origin,document.referrer);await one('fetch',{});await one('fetch-noref',{referrerPolicy:'no-referrer'});await vid('video',()=>{});await vid('video-cors',v=>v.crossOrigin='anonymous');log('DONE')})();
+</script>`;
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex",
+    },
+  });
 }
 
 async function overview(env: Env, r: Request): Promise<Response> {
