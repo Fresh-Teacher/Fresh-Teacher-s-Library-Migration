@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import * as catalog from "./movie-catalog";
-import { isStudioMovie, studioDetail, studioRows, studioSearch } from "@/studio/server/public-movies";
+import { STUDIO_CATEGORY } from "./categories";
+import { isStudioMovie, studioCategory, studioDetail, studioRows, studioSearch, studioSeries } from "@/studio/server/public-movies";
 
 export type { MediaKind, MediaCardData, MediaDetail } from "./movie-catalog";
 
@@ -22,7 +23,7 @@ export const getVjMoviesPage = createServerFn({ method: "GET" })
   .handler(({ data }) => catalog.getVjMoviesPage({ data }));
 export const getCategoryPage = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getCategoryPage>())
-  .handler(({ data }) => catalog.getCategoryPage({ data }));
+  .handler(({ data }) => data.slug === STUDIO_CATEGORY.slug ? studioCategory(data.page) : catalog.getCategoryPage({ data }));
 export const searchMedia = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.searchMedia>())
   .handler(async ({ data }) => {
@@ -31,7 +32,7 @@ export const searchMedia = createServerFn({ method: "GET" })
   });
 export const getDetail = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getDetail>())
-  .handler(({ data }) => data.kind === "movie" && isStudioMovie(data.id) ? studioDetail(data.id) : catalog.getDetail({ data }));
+  .handler(({ data }) => isStudioMovie(data.id) ? studioDetail(data.id, data.kind) : catalog.getDetail({ data }));
 export const getLocalDetail = createServerFn({ method: "GET" })
   .inputValidator(pass<typeof catalog.getLocalDetail>())
   .handler(({ data }) => isStudioMovie(data.id) ? studioDetail(data.id) : catalog.getLocalDetail({ data }));
@@ -41,4 +42,7 @@ export const searchLocalCatalog = createServerFn({ method: "GET" })
     const [studio, found] = await Promise.all([studioSearch(data.q), catalog.searchLocalCatalog({ data })]);
     return { ...found, cards: [...studio, ...found.cards] };
   });
-export const getSeriesList = createServerFn({ method: "GET" }).handler(() => catalog.getSeriesList());
+export const getSeriesList = createServerFn({ method: "GET" }).handler(async () => {
+  const [his, studio] = await Promise.all([catalog.getSeriesList(), studioSeries()]);
+  return [...his, ...studio];
+});

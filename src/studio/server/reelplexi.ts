@@ -1,8 +1,10 @@
 /** Reelplexi connection, adapted from Fast Movies lib/reelplexi.ts and lib/catalog-sync.ts.
- * Uses the key created for this client (Cloudflare secret CATALOG_API_KEY) and always identifies itself as this
+ * Uses the key created for this client (a Cloudflare secret) and always identifies itself as this
  * client's own Studio address, never as another website. The key never leaves the server. */
 import { catalogKey, type Env } from "./env";
 import type { Manager } from "./auth";
+import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
+import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { audit, fail, getSetting, j, matchKey, now, readJson, setSetting, str } from "./util";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- provider answers have no fixed shape
@@ -14,21 +16,22 @@ const list = (b: any): Raw[] =>
     ? b
     : Array.isArray(b?.data)
       ? b.data
-      : Array.isArray(b?.movies)
-        ? b.movies
+      : Array.isArray(b?.movies || b?.series || b?.episodes)
+        ? b.movies || b.series || b.episodes
         : Array.isArray(b?.results)
           ? b.results
-          : Array.isArray(b?.data?.movies)
-            ? b.data.movies
+          : Array.isArray(b?.data?.movies || b?.data?.series || b?.data?.episodes)
+            ? b.data.movies || b.data.series || b.data.episodes
             : [];
-const one = (b: any): Raw => (b?.data && !Array.isArray(b.data) ? b.data : b?.movie || b);
+const one = (b: any): Raw =>
+  b?.data && !Array.isArray(b.data) ? b.data : b?.movie || b?.series || b;
 export const connected = (env: Env) => !!catalogKey(env);
 
 export function normalize(m: Raw) {
-  const id = s(m?.id ?? m?.movie_id),
-    title = s(m?.title ?? m?.name);
+  const id = s(m?.id ?? m?.movie_id ?? m?.series_id),
+    title = s(m?.title ?? m?.name ?? m?.original_name);
   if (!id || !title || !/^[\w-]{1,80}$/.test(id)) return null;
-  const y = Number(m.year ?? String(m.release_date || "").slice(0, 4)),
+  const y = Number(m.year ?? String(m.release_date || m.first_air_date || "").slice(0, 4)),
     mins = Number(m.duration_mins ?? m.runtime ?? m.duration);
   const genres = (
     Array.isArray(m.genres)
@@ -53,6 +56,12 @@ export function normalize(m: Raw) {
     vj: s(typeof m.vj === "object" ? m.vj?.name : (m.vj ?? m.vj_name)).slice(0, 80),
     tmdbId: s(m.tmdb_id) || null,
     description: s(m.description ?? m.overview ?? m.synopsis).slice(0, 2000),
+    seasons:
+      Number(
+        Array.isArray(m.seasons)
+          ? m.seasons.length
+          : (m.number_of_seasons ?? m.total_seasons ?? m.seasons_count ?? m.seasons),
+      ) || null,
     poster: /^https:\/\//.test(poster) ? poster.slice(0, 800) : "",
   };
 }
@@ -60,10 +69,9 @@ const origin = async (env: Env) => await getSetting(env, "studio_origin");
 async function call(env: Env, path: string): Promise<any> {
   const key = catalogKey(env);
   if (!key)
-    throw Object.assign(
-      Error("Reelplexi is not connected yet. Add the CATALOG_API_KEY secret in Cloudflare."),
-      { status: 503 },
-    );
+    throw Object.assign(Error("Reelplexi is not connected yet. Add the API key in Cloudflare."), {
+      status: 503,
+    });
   const site = await origin(env);
   const res = await fetch(
     (env.CATALOG_API_BASE || "https://api.reelplexi.com/v1").replace(/\/$/, "") + path,
@@ -76,21 +84,28 @@ async function call(env: Env, path: string): Promise<any> {
     },
   );
   const body = await res.json().catch(() => ({}));
-  if (!res.ok)
+  if (!res.ok) {
+    // Reelplexi's own words help to see whether the key, the website or the plan is the problem.
+    const d = body?.error ?? body?.message ?? body?.detail,
+      why = s(typeof d === "object" ? (d?.message ?? d?.code) : d)
+        .split(key)
+        .join("[key]")
+        .slice(0, 160);
     throw Object.assign(
       Error(
-        res.status === 401
-          ? "Reelplexi refused the API key. Check the CATALOG_API_KEY secret."
+        (res.status === 401
+          ? "Reelplexi refused the API key. Check the key saved in Cloudflare."
           : res.status === 403
             ? `Reelplexi says this key or plan does not allow it. Check that ${site || "the Studio address"} is the allowed website for this key.`
             : res.status === 429
               ? "The Reelplexi monthly request limit is used up"
               : res.status === 404
                 ? "Not found on Reelplexi"
-                : `Reelplexi answered ${res.status}`,
+                : `Reelplexi answered ${res.status}`) + (why ? ` (Reelplexi: ${why})` : ""),
       ),
       { status: res.status },
     );
+  }
   return body;
 }
 
@@ -119,16 +134,31 @@ const blank: Sync = {
   lastCheck: 0,
 };
 const SIZE = 25;
-export async function syncState(env: Env): Promise<Sync> {
+export type Kind = "movies" | "series";
+const KEY = { movies: "sync", series: "sync_series" } as const,
+  TABLE = { movies: "catalog_items", series: "catalog_series" } as const;
+export async function syncState(env: Env, kind: Kind = "movies"): Promise<Sync> {
   try {
-    return { ...blank, ...JSON.parse((await getSetting(env, "sync")) || "{}") };
+    return { ...blank, ...JSON.parse((await getSetting(env, KEY[kind])) || "{}") };
   } catch {
     return blank;
   }
 }
-const save = (env: Env, x: Sync) =>
-  setSetting(env, "sync", JSON.stringify({ ...x, updatedAt: now() }));
-async function store(env: Env, raws: Raw[]) {
+const save = (env: Env, kind: Kind, x: Sync) =>
+  setSetting(env, KEY[kind], JSON.stringify({ ...x, updatedAt: now() }));
+const vjKey = (v: string) =>
+  v
+    .toLowerCase()
+    .replace(/^\s*vj\b/, "")
+    .replace(/[^a-z0-9]/g, "");
+/** True when his own catalogue has this film by the same VJ. Another VJ's version counts as a different movie. */
+export const onSite = (t: { title: string; year: number | null; vj: string }) => {
+  const vj = /^non.?translated$/i.test(t.vj) ? "" : vjKey(t.vj);
+  return vj
+    ? findLugandaStreams(t.title, t.year).some((x) => vjKey(x.vj) === vj)
+    : !!findNonTranslatedStreams(t.title, t.year).length;
+};
+async function store(env: Env, kind: Kind, raws: Raw[]) {
   const items = raws
       .map(normalize)
       .filter((x): x is NonNullable<ReturnType<typeof normalize>> => !!x),
@@ -136,68 +166,95 @@ async function store(env: Env, raws: Raw[]) {
   if (!items.length) return { ids: [] as string[], added: 0 };
   const before = (
     await env.DB.prepare(
-      `SELECT provider_id FROM catalog_items WHERE provider_id IN (${items.map(() => "?").join(",")})`,
+      `SELECT provider_id FROM ${TABLE[kind]} WHERE provider_id IN (${items.map(() => "?").join(",")})`,
     )
       .bind(...items.map((i) => i.id))
       .all<{ provider_id: string }>()
   ).results.length;
   await env.DB.batch(
     items.map((i) =>
-      env.DB.prepare(
-        `INSERT INTO catalog_items(provider_id,title,year,minutes,language,genres,description,poster_url,vj,tmdb_id,match_key,first_seen_at,synced_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(provider_id) DO UPDATE SET title=excluded.title,year=excluded.year,minutes=COALESCE(excluded.minutes,minutes),description=CASE WHEN excluded.description='' THEN description ELSE excluded.description END,poster_url=CASE WHEN excluded.poster_url='' THEN poster_url ELSE excluded.poster_url END,vj=CASE WHEN excluded.vj='' THEN vj ELSE excluded.vj END,match_key=excluded.match_key,synced_at=excluded.synced_at`,
-      ).bind(
-        i.id,
-        i.title,
-        i.year,
-        i.minutes,
-        i.language,
-        JSON.stringify(i.genres),
-        i.description,
-        i.poster,
-        i.vj,
-        i.tmdbId,
-        matchKey(i.title, i.year),
-        at,
-        at,
-      ),
+      kind === "series"
+        ? env.DB.prepare(
+            `INSERT INTO catalog_series(provider_id,title,year,genres,description,poster_url,vj,seasons,tmdb_id,match_key,on_site,first_seen_at,synced_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(provider_id) DO UPDATE SET title=excluded.title,year=COALESCE(excluded.year,year),description=CASE WHEN excluded.description='' THEN description ELSE excluded.description END,poster_url=CASE WHEN excluded.poster_url='' THEN poster_url ELSE excluded.poster_url END,vj=CASE WHEN excluded.vj='' THEN vj ELSE excluded.vj END,seasons=COALESCE(excluded.seasons,seasons),match_key=excluded.match_key,on_site=excluded.on_site,synced_at=excluded.synced_at`,
+          ).bind(
+            i.id,
+            i.title,
+            i.year,
+            JSON.stringify(i.genres),
+            i.description,
+            i.poster,
+            i.vj,
+            i.seasons,
+            i.tmdbId,
+            matchKey(i.title, i.year),
+            hasLocalSeries(i.title) ? 1 : 0,
+            at,
+            at,
+          )
+        : env.DB.prepare(
+            `INSERT INTO catalog_items(provider_id,title,year,minutes,language,genres,description,poster_url,vj,tmdb_id,match_key,on_site,first_seen_at,synced_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(provider_id) DO UPDATE SET title=excluded.title,year=excluded.year,minutes=COALESCE(excluded.minutes,minutes),description=CASE WHEN excluded.description='' THEN description ELSE excluded.description END,poster_url=CASE WHEN excluded.poster_url='' THEN poster_url ELSE excluded.poster_url END,vj=CASE WHEN excluded.vj='' THEN vj ELSE excluded.vj END,match_key=excluded.match_key,on_site=excluded.on_site,synced_at=excluded.synced_at`,
+          ).bind(
+            i.id,
+            i.title,
+            i.year,
+            i.minutes,
+            i.language,
+            JSON.stringify(i.genres),
+            i.description,
+            i.poster,
+            i.vj,
+            i.tmdbId,
+            matchKey(i.title, i.year),
+            onSite(i) ? 1 : 0,
+            at,
+            at,
+          ),
     ),
   );
   return { ids: items.map((i) => i.id), added: new Set(items.map((i) => i.id)).size - before };
 }
 /** One import step: a page of 25 movies, or 10 single movies when the provider's page list breaks (as it did for Fast Movies). */
-export async function syncStep(env: Env): Promise<Sync> {
-  const raw = await getSetting(env, "sync"),
-    st = await syncState(env);
+export async function syncStep(env: Env, kind: Kind): Promise<Sync> {
+  const raw = await getSetting(env, KEY[kind]),
+    st = await syncState(env, kind);
   if (st.status !== "running" || st.lockUntil > now()) return st;
   const lock = JSON.stringify({ ...st, lockUntil: now() + 90_000 });
   if (
     !(
-      await env.DB.prepare("UPDATE settings SET value=?,updated_at=? WHERE key='sync' AND value=?")
-        .bind(lock, now(), raw)
+      await env.DB.prepare("UPDATE settings SET value=?,updated_at=? WHERE key=? AND value=?")
+        .bind(lock, now(), KEY[kind], raw)
         .run()
     ).meta.changes
   )
-    return syncState(env);
+    return syncState(env, kind);
   let next: Sync = { ...st, lockUntil: 0, lastError: "" };
   try {
     if (st.mode === "ids") {
       let id = st.nextId;
       const got: Raw[] = [];
+      let broken = 0;
       for (let n = 0; n < 10 && id >= 1; n++, id--) {
         if (
-          await env.DB.prepare("SELECT 1 FROM catalog_items WHERE provider_id=?")
+          await env.DB.prepare(`SELECT 1 FROM ${TABLE[kind]} WHERE provider_id=?`)
             .bind(String(id))
             .first()
         )
           continue;
         try {
-          got.push(one(await call(env, `/movies/${id}`)));
+          got.push(one(await call(env, `/${kind}/${id}`)));
+          broken = 0;
         } catch (e) {
-          if ((e as { status?: number }).status !== 404) throw e;
+          const status = Number((e as { status?: number }).status);
+          if (status === 404) continue;
+          // One broken title is skipped; three in a row means Reelplexi itself is down.
+          if (status >= 500 && ++broken < 3) continue;
+          await store(env, kind, got);
+          throw e;
         }
       }
-      const r = await store(env, got);
+      const r = await store(env, kind, got);
       next = {
         ...next,
         nextId: id,
@@ -209,7 +266,7 @@ export async function syncStep(env: Env): Promise<Sync> {
       let body: any,
         fault: Error | null = null;
       try {
-        body = await call(env, `/movies?page=${st.page}&per_page=${SIZE}`);
+        body = await call(env, `/${kind}?page=${st.page}&per_page=${SIZE}`);
       } catch (e) {
         fault = e as Error;
         if (st.page === 1 || Number((e as { status?: number }).status) < 500) throw e;
@@ -220,7 +277,7 @@ export async function syncStep(env: Env): Promise<Sync> {
         pages =
           Number(p.total_pages ?? p.last_page ?? body?.total_pages) ||
           (total ? Math.ceil(total / SIZE) : null);
-      const r = await store(env, records);
+      const r = await store(env, kind, records);
       const repeated =
         st.page > 1 &&
         records.length > 0 &&
@@ -235,7 +292,8 @@ export async function syncStep(env: Env): Promise<Sync> {
           Number(
             (
               await env.DB.prepare(
-                "SELECT MIN(CAST(provider_id AS INTEGER)) n FROM catalog_items",
+                // Movies are listed newest first. Series are not in order, so they are walked from the highest number.
+                `SELECT ${kind === "series" ? "MAX" : "MIN"}(CAST(provider_id AS INTEGER)) n FROM ${TABLE[kind]}`,
               ).first<{ n: number }>()
             )?.n,
           ) || 0;
@@ -260,64 +318,209 @@ export async function syncStep(env: Env): Promise<Sync> {
       lastError: String((e as Error).message).slice(0, 300),
     };
   }
-  const latest = await syncState(env);
+  const latest = await syncState(env, kind);
   if (latest.status !== "running") {
-    await save(env, { ...latest, lockUntil: 0 });
+    await save(env, kind, { ...latest, lockUntil: 0 });
     return latest;
   }
-  await save(env, next);
+  await save(env, kind, next);
   return next;
 }
-/** Keeps the import moving: called while an admin has the Studio open and by visits to the website. A lock prevents double work. */
+/** Keeps the imports moving: called while an admin has the Studio open and by visits to the website. A lock prevents double work. */
 export async function advance(env: Env) {
   if (!connected(env)) return;
-  const st = await syncState(env);
-  if (st.status === "running") {
-    // About 20 seconds of work per visit: Cloudflare ends background work after 30.
-    for (const until = now() + 20_000; now() < until; ) {
-      const before = await syncState(env);
-      if (before.lockUntil > now() || (await syncStep(env)).status !== "running") break;
-    }
-    return;
-  }
-  // A provider outage pauses the import; try again after 15 minutes.
-  if (st.status === "paused" && st.lastError && now() - st.updatedAt > 15 * 60_000) {
-    await save(env, { ...st, status: "running", lastError: "" });
-    return;
-  }
-  // Afterwards: look for new movies every 6 hours (two requests).
-  if (st.status === "completed" && now() - st.lastCheck > 6 * 3600_000) {
-    try {
-      let added = 0;
-      for (const page of [1, 2]) {
-        const r = await store(env, list(await call(env, `/movies?page=${page}&per_page=${SIZE}`)));
-        added += r.added;
-        if (!r.added) break;
+  // About 20 seconds of work per visit: Cloudflare ends background work after 30.
+  const until = now() + 20_000;
+  for (const kind of ["movies", "series"] as const) {
+    const st = await syncState(env, kind);
+    if (st.status === "running") {
+      while (now() < until) {
+        if ((await syncState(env, kind)).lockUntil > now()) break;
+        if ((await syncStep(env, kind)).status !== "running") break;
       }
-      await save(env, { ...st, imported: st.imported + added, lastCheck: now(), lastError: "" });
-    } catch (e) {
-      await save(env, {
+      continue;
+    }
+    // Stopped by a problem at Reelplexi or with the key: try again after 15 minutes. "Pause" in the Studio stays paused.
+    if (["paused", "error"].includes(st.status) && st.lastError) {
+      if (now() - st.updatedAt > 15 * 60_000)
+        await save(env, kind, { ...st, status: "running", lastError: "" });
+      continue;
+    }
+    // Afterwards: look for new titles every 6 hours (one or two requests).
+    if (st.status === "completed" && now() - st.lastCheck > 6 * 3600_000) {
+      let added = 0,
+        lastError = "";
+      try {
+        for (const page of [1, 2]) {
+          const r = await store(
+            env,
+            kind,
+            list(await call(env, `/${kind}?page=${page}&per_page=${SIZE}`)),
+          );
+          added += r.added;
+          if (!r.added) break;
+        }
+      } catch (e) {
+        lastError = String((e as Error).message).slice(0, 300);
+      }
+      await save(env, kind, {
         ...st,
+        imported: st.imported + added,
         lastCheck: now(),
-        lastError: String((e as Error).message).slice(0, 300),
+        lastError,
       });
     }
   }
 }
-export async function streamLink(
-  env: Env,
-  id: string,
-): Promise<{ url: string; hls: boolean } | { error: string }> {
+
+/** The parts of Reelplexi that play or download one title. `path` is "movie/12" or "tv/34/1/2" (series, season, episode). */
+type Link = { url: string; hls: boolean } | { error: string };
+async function mediaLink(env: Env, path: string, what: "stream" | "download"): Promise<Link> {
   try {
-    const b = one(await call(env, `/stream/movie/${encodeURIComponent(id)}`)),
-      url = s(b?.stream_url || b?.url);
-    if (!/^https:\/\//i.test(url)) return { error: "Reelplexi returned no video for this movie" };
+    const b = one(await call(env, `/${what}/${path}`)),
+      url =
+        what === "stream"
+          ? s(b?.stream_url || b?.url)
+          : s(b?.download_url || b?.downloadUrl || b?.url);
+    if (!/^https:\/\//i.test(url)) return { error: `Reelplexi returned no ${what} link` };
     if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))
-      return { error: "The video link contained the API key, so it was refused" };
+      return { error: "The link contained the API key, so it was refused" };
     return { url, hls: /\.m3u8(\?|$)/i.test(url) || /mpegurl/i.test(s(b.type || b.format)) };
   } catch (e) {
     return { error: (e as Error).message };
   }
+}
+/** Links are signed and last about an hour, so they are asked for when someone presses play and reused for 20 minutes. */
+const recent = new Map<string, { at: number; link: Link }>();
+export async function freshLink(env: Env, path: string, what: "stream" | "download") {
+  const k = `${what}/${path}`,
+    hit = recent.get(k);
+  if (hit && now() - hit.at < 20 * 60_000) return hit.link;
+  const link = await mediaLink(env, path, what);
+  if ("url" in link) {
+    if (recent.size > 500) recent.clear();
+    recent.set(k, { at: now(), link });
+  }
+  return link;
+}
+
+export type Episode = { season: number; episode: number };
+/** Every season and episode of a series: read from Reelplexi when first opened, then kept and refreshed once a day. */
+export async function episodes(
+  env: Env,
+  t: { provider_id: string; seasons: number | null; episodes_at: number },
+): Promise<Episode[]> {
+  const saved = async () =>
+    (
+      await env.DB.prepare(
+        "SELECT season,episode FROM catalog_episodes WHERE series_id=? ORDER BY season,episode",
+      )
+        .bind(t.provider_id)
+        .all<Episode>()
+    ).results;
+  if (now() - t.episodes_at < 24 * 3600_000) return saved();
+  const id = encodeURIComponent(t.provider_id),
+    found = new Map<string, Episode & { title: string }>();
+  const add = (rows: Raw[], season: number) => {
+    for (const m of rows) {
+      const e = Number(m?.episode_number ?? m?.episode ?? m?.number),
+        n = Number(m?.season_number ?? season);
+      if (e > 0 && e < 2000 && n > 0 && n < 100)
+        found.set(`${n}/${e}`, {
+          season: n,
+          episode: e,
+          title: s(m.title ?? m.name).slice(0, 160),
+        });
+    }
+  };
+  try {
+    const info = one(await call(env, `/series/${id}`));
+    const numbers: number[] = Array.isArray(info?.seasons)
+      ? info.seasons
+          .map((x: Raw) => Number(x?.season_number ?? x?.number ?? x))
+          .filter((n: number) => n > 0 && n < 100)
+      : Array.from(
+          { length: Math.min(40, normalize(info)?.seasons || t.seasons || 1) },
+          (_, i) => i + 1,
+        );
+    for (let i = 0; i < numbers.length; i += 5)
+      await Promise.all(
+        numbers.slice(i, i + 5).map(async (n) => {
+          try {
+            add(list(await call(env, `/series/${id}/seasons/${n}/episodes`)), n);
+          } catch (e) {
+            if ((e as { status?: number }).status !== 404) throw e;
+          }
+        }),
+      );
+  } catch (e) {
+    const old = await saved();
+    if (old.length) return old;
+    throw e;
+  }
+  if (!found.size) return saved();
+  const rows = [...found.values()];
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM catalog_episodes WHERE series_id=?").bind(t.provider_id),
+    env.DB.prepare(
+      "INSERT INTO catalog_episodes(series_id,season,episode,title) SELECT ?1,json_extract(value,'$.season'),json_extract(value,'$.episode'),json_extract(value,'$.title') FROM json_each(?2)",
+    ).bind(t.provider_id, JSON.stringify(rows)),
+    env.DB.prepare("UPDATE catalog_series SET episodes_at=? WHERE provider_id=?").bind(
+      now(),
+      t.provider_id,
+    ),
+  ]);
+  return saved();
+}
+
+/** "Test connection": tries every part of Reelplexi the website needs and says which ones work. */
+async function testAll(env: Env) {
+  const checks: { name: string; ok: boolean; note: string }[] = [];
+  const check = async (name: string, run: () => Promise<string>) => {
+    try {
+      checks.push({ name, ok: true, note: await run() });
+    } catch (e) {
+      checks.push({ name, ok: false, note: (e as Error).message });
+    }
+  };
+  const link = async (path: string, what: "stream" | "download") => {
+    const l = await mediaLink(env, path, what);
+    if ("error" in l) throw Error(l.error);
+    return "Works";
+  };
+  let movie = "",
+    show = "";
+  await check("Movies", async () => {
+    const m = normalize(list(await call(env, "/movies?page=1&per_page=1"))[0]);
+    if (!m) throw Error("Reelplexi returned no movies");
+    movie = m.id;
+    return m.title;
+  });
+  await check("Series", async () => {
+    const m = normalize(list(await call(env, "/series?page=1&per_page=1"))[0]);
+    if (!m) throw Error("Reelplexi returned no series");
+    show = m.id;
+    return m.title;
+  });
+  if (movie) {
+    await check("Movie player", () => link(`movie/${movie}`, "stream"));
+    await check("Movie download", () => link(`movie/${movie}`, "download"));
+  }
+  if (show) {
+    let first = "";
+    await check("Episodes", async () => {
+      const e = list(await call(env, `/series/${show}/seasons/1/episodes`));
+      const n = Number(e[0]?.episode_number ?? e[0]?.episode ?? e[0]?.number);
+      if (!(n > 0)) throw Error("No episodes in season 1 of the first series");
+      first = `tv/${show}/1/${n}`;
+      return `${e.length} in season 1`;
+    });
+    if (first) {
+      await check("Episode player", () => link(first, "stream"));
+      await check("Episode download", () => link(first, "download"));
+    }
+  }
+  return checks;
 }
 export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Response> {
   if (r.method === "GET") {
@@ -325,18 +528,20 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
       page = Math.max(1, Math.min(2000, Number(q.get("page")) || 1)),
       term = (q.get("q") || "").trim().slice(0, 80),
       like = `%${term.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    const kind: Kind = q.get("kind") === "series" ? "series" : "movies";
     const where = term ? "WHERE title LIKE ? ESCAPE '\\' OR vj LIKE ? ESCAPE '\\'" : "",
       args = term ? [like, like] : [];
     const [rows, n] = await env.DB.batch([
       env.DB.prepare(
-        `SELECT provider_id AS id,title,year,vj,poster_url,hidden,first_seen_at FROM catalog_items ${where} ORDER BY year DESC, first_seen_at DESC, provider_id DESC LIMIT 48 OFFSET ?`,
+        `SELECT provider_id AS id,title,year,vj,poster_url,hidden,on_site FROM ${TABLE[kind]} ${where} ORDER BY year DESC, first_seen_at DESC, provider_id DESC LIMIT 48 OFFSET ?`,
       ).bind(...args, (page - 1) * 48),
-      env.DB.prepare(`SELECT COUNT(*) n FROM catalog_items ${where}`).bind(...args),
+      env.DB.prepare(`SELECT COUNT(*) n FROM ${TABLE[kind]} ${where}`).bind(...args),
     ]);
     return j({
       connected: connected(env),
       shown: (await getSetting(env, "api_public")) === "1",
       sync: await syncState(env),
+      seriesSync: await syncState(env, "series"),
       movies: rows!.results,
       found: Number((n!.results[0] as { n: number })?.n) || 0,
       page,
@@ -345,7 +550,9 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
   const b = await readJson(r),
     action = str(b, "action", 20);
   if (action === "hide" || action === "show") {
-    await env.DB.prepare("UPDATE catalog_items SET hidden=? WHERE provider_id=?")
+    await env.DB.prepare(
+      `UPDATE ${TABLE[b["kind"] === "series" ? "series" : "movies"]} SET hidden=? WHERE provider_id=?`,
+    )
       .bind(action === "hide" ? 1 : 0, str(b, "id", 80))
       .run();
     return j({ ok: true });
@@ -365,29 +572,18 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
   // Reelplexi checks the website address of each key: this is always the Studio's own real address.
   await setSetting(env, "studio_origin", new URL(r.url).origin);
   if (!connected(env))
-    return fail(
-      "Reelplexi is not connected yet. Add the CATALOG_API_KEY secret in Cloudflare.",
-      503,
-    );
-  if (action === "test") {
-    try {
-      const m = list(await call(env, "/movies?page=1&per_page=1"));
-      return m.length
-        ? j({ ok: true, sample: normalize(m[0])?.title || "" })
-        : fail("Connected, but Reelplexi returned no movies", 502);
-    } catch (e) {
-      return fail((e as Error).message, 502);
+    return fail("Reelplexi is not connected yet. Add the API key in Cloudflare.", 503);
+  if (action === "test") return j({ checks: await testAll(env) });
+  if (action === "start" || action === "pause") {
+    for (const kind of ["movies", "series"] as const) {
+      const st = await syncState(env, kind);
+      if (action === "pause" && st.status === "running")
+        await save(env, kind, { ...st, status: "paused", lastError: "", lockUntil: 0 });
+      if (action === "start" && st.status !== "completed")
+        await save(env, kind, { ...st, status: "running", lastError: "", lockUntil: 0 });
     }
-  }
-  const st = await syncState(env);
-  if (action === "start") {
-    if (st.status !== "completed")
-      await save(env, { ...st, status: "running", lastError: "", lockUntil: 0 });
-    return j({ sync: await syncStep(env) });
-  }
-  if (action === "pause") {
-    await save(env, { ...st, status: "paused", lastError: "", lockUntil: 0 });
-    return j({ sync: await syncState(env) });
+    if (action === "start") await syncStep(env, "movies");
+    return j({ sync: await syncState(env), seriesSync: await syncState(env, "series") });
   }
   return fail("Unknown action");
 }

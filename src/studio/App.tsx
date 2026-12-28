@@ -40,7 +40,14 @@ type Sync = {
 };
 type Over = {
   own: { total: number; published: number; bytes: number };
-  api: { total: number; hidden: number; connected: boolean; shown: boolean; sync: Sync };
+  api: {
+    total: number;
+    hidden: number;
+    series: number;
+    connected: boolean;
+    shown: boolean;
+    sync: Sync;
+  };
   today: { visitors: number; views: number; plays: number; links: number; fails: number };
   existing: {
     movies: number;
@@ -226,9 +233,7 @@ function Home({ o, go }: { o: Over; go: (t: Tab) => void }) {
           <small>
             {!o.api.connected
               ? "Not connected yet"
-              : o.api.shown
-                ? `${num(o.api.total - o.api.hidden)} ready for customers`
-                : "Connected, hidden from customers"}
+              : `movies, plus ${num(o.api.series)} series. ${o.api.shown ? "Shown to customers" : "Hidden from customers"}`}
           </small>
         </button>
         <div className="fs-card">
@@ -436,6 +441,7 @@ type ApiList = {
   connected: boolean;
   shown: boolean;
   sync: Sync;
+  seriesSync: Sync;
   found: number;
   page: number;
   movies: {
@@ -445,6 +451,7 @@ type ApiList = {
     vj: string;
     poster_url: string;
     hidden: number;
+    on_site: number;
   }[];
 };
 function ApiMovies({
@@ -459,23 +466,44 @@ function ApiMovies({
   const [d, setD] = useState<ApiList | null>(null),
     [q, setQ] = useState(""),
     [page, setPage] = useState(1),
+    [kind, setKind] = useState<"movies" | "series">("movies"),
+    [checks, setChecks] = useState<{ name: string; ok: boolean; note: string }[] | null>(null),
     [busy, setBusy] = useState(false);
   const load = useCallback(
     () =>
-      api<ApiList>(`/api/studio/api-movies?page=${page}&q=${encodeURIComponent(q)}`)
+      api<ApiList>(`/api/studio/api-movies?kind=${kind}&page=${page}&q=${encodeURIComponent(q)}`)
         .then(setD)
         .catch((e) => notify(err(e))),
-    [page, q],
+    [page, q, kind],
   );
   useEffect(() => {
     const t = setTimeout(load, q ? 300 : 0);
     return () => clearTimeout(t);
   }, [load]);
+  const importing = d?.sync.status === "running" || d?.seriesSync.status === "running";
   useEffect(() => {
-    if (d?.sync.status !== "running") return;
-    const t = setInterval(load, 10000);
+    if (!importing) return;
+    // Asking for the overview is also what keeps the import moving while this page is open.
+    const t = setInterval(() => void refresh().then(load), 10000);
     return () => clearInterval(t);
-  }, [d?.sync.status, load]);
+  }, [importing, load]);
+  const test = async () => {
+    setBusy(true);
+    try {
+      setChecks(
+        (
+          await api<{ checks: { name: string; ok: boolean; note: string }[] }>(
+            "/api/studio/api-movies",
+            { action: "test" },
+          )
+        ).checks,
+      );
+    } catch (e) {
+      notify(err(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const act = async (b: Record<string, unknown>, ok: string) => {
     setBusy(true);
     try {
@@ -490,51 +518,60 @@ function ApiMovies({
     }
   };
   if (!d) return <div className="fm-loading">Loading…</div>;
-  const s = d.sync,
-    words: Record<string, string> = {
-      idle: "Not imported yet",
-      running: "Importing now",
-      paused: "Paused",
-      completed: "All imported. New movies are checked every 6 hours",
-      error: "Stopped",
-    };
+  const words: Record<string, string> = {
+    idle: "Not imported yet",
+    running: "Importing now",
+    paused: "Paused",
+    completed: "All imported. New ones are checked every 6 hours",
+    error: "Stopped. It tries again every 15 minutes",
+  };
+  const parts = [
+      { name: "Movies", s: d.sync },
+      { name: "Series", s: d.seriesSync },
+    ],
+    done = parts.every((x) => x.s.status === "completed"),
+    started = parts.some((x) => x.s.status !== "idle");
   return (
     <>
       <Heading
         title="API movies"
-        text="Movies that come from Reelplexi. They are kept apart from uploaded movies."
+        text="Movies and series that come from Reelplexi. They are kept apart from uploaded movies."
       />
       <div className="fs-two">
         <div className="fs-box">
           <h2>{d.connected ? "Reelplexi is connected" : "Reelplexi is not connected yet"}</h2>
-          <p>
-            {d.connected
-              ? words[s.status]
-              : "Add the API key as a Cloudflare secret named CATALOG_API_KEY. The key is never shown here."}
-          </p>
+          {!d.connected && (
+            <p>
+              Add the API key as a Cloudflare secret named CATALOG_API_KEY. The key is never shown
+              here.
+            </p>
+          )}
           {d.connected && (
             <>
-              {s.status !== "idle" && (
-                <p className="fs-note">
-                  {num(s.imported)} movies imported{s.total ? ` of about ${num(s.total)}` : ""}
-                </p>
-              )}
-              {s.status === "running" && !!s.total && (
-                <div className="fs-sync">
-                  <div style={{ width: `${Math.min(100, (s.imported / s.total) * 100)}%` }} />
+              {parts.map(({ name, s }) => (
+                <div key={name}>
+                  <p>
+                    <b>{name}:</b> {words[s.status]}
+                  </p>
+                  {s.status !== "idle" && (
+                    <p className="fs-note">
+                      {num(s.imported)} imported{s.total ? ` of about ${num(s.total)}` : ""}
+                    </p>
+                  )}
+                  {s.status === "running" && !!s.total && (
+                    <div className="fs-sync">
+                      <div style={{ width: `${Math.min(100, (s.imported / s.total) * 100)}%` }} />
+                    </div>
+                  )}
+                  {s.lastError && <p className="fs-error">{s.lastError}</p>}
                 </div>
-              )}
-              {s.lastError && <p className="fs-error">{s.lastError}</p>}
+              ))}
               {me.role === "owner" && (
                 <div className="fs-actions">
-                  <button
-                    className="fm-secondary"
-                    disabled={busy}
-                    onClick={() => void act({ action: "test" }, "The connection works")}
-                  >
+                  <button className="fm-secondary" disabled={busy} onClick={() => void test()}>
                     Test connection
                   </button>
-                  {s.status === "running" ? (
+                  {importing ? (
                     <button
                       className="fm-secondary"
                       disabled={busy}
@@ -543,7 +580,7 @@ function ApiMovies({
                       Pause
                     </button>
                   ) : (
-                    s.status !== "completed" && (
+                    !done && (
                       <button
                         className="fm-primary"
                         disabled={busy}
@@ -551,11 +588,23 @@ function ApiMovies({
                           void act({ action: "start" }, "Import started. You can close this page.")
                         }
                       >
-                        {s.status === "idle" ? "Import all movies" : "Continue import"}
+                        {started ? "Continue import" : "Import everything"}
                       </button>
                     )
                   )}
                 </div>
+              )}
+              {checks && (
+                <ul className="fs-checks">
+                  {checks.map((c) => (
+                    <li key={c.name} className={c.ok ? "" : "fs-error"}>
+                      <b>
+                        {c.ok ? "✓" : "✗"} {c.name}
+                      </b>{" "}
+                      {c.note}
+                    </li>
+                  ))}
+                </ul>
               )}
             </>
           )}
@@ -564,8 +613,8 @@ function ApiMovies({
           <h2>Show to customers</h2>
           <p>
             {d.shown
-              ? "API movies are available to the website."
-              : "API movies are hidden. Only admins see them here."}
+              ? "API movies and series are on the website. A title he already has from the same VJ is not shown twice."
+              : "API movies and series are hidden. Only admins see them here."}
           </p>
           {me.role === "owner" && (
             <button
@@ -584,6 +633,21 @@ function ApiMovies({
         </div>
       </div>
       <section className="fm-panel" style={{ padding: 20 }}>
+        <div className="fs-actions" style={{ marginBottom: 14 }}>
+          {(["movies", "series"] as const).map((k) => (
+            <button
+              key={k}
+              className={kind === k ? "fm-primary" : "fm-secondary"}
+              aria-pressed={kind === k}
+              onClick={() => {
+                setKind(k);
+                setPage(1);
+              }}
+            >
+              {k === "movies" ? "Movies" : "Series"}
+            </button>
+          ))}
+        </div>
         <div className="fm-search-input" style={{ marginBottom: 16 }}>
           <Search size={18} />
           <input
@@ -599,7 +663,7 @@ function ApiMovies({
         {d.movies.length ? (
           <>
             <p className="fs-note" style={{ marginBottom: 14 }}>
-              {num(d.found)} movies
+              {num(d.found)} {kind}
             </p>
             <div className="fs-grid">
               {d.movies.map((m) => (
@@ -612,10 +676,16 @@ function ApiMovies({
                     </div>
                   )}
                   <b>{m.title}</b>
-                  <small>{[m.year, m.vj].filter(Boolean).join(" · ")}</small>
+                  <small>
+                    {[m.year, m.vj, m.on_site ? "Already on his site" : ""]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
                   <button
                     disabled={busy}
-                    onClick={() => void act({ action: m.hidden ? "show" : "hide", id: m.id }, "")}
+                    onClick={() =>
+                      void act({ action: m.hidden ? "show" : "hide", id: m.id, kind }, "")
+                    }
                   >
                     {m.hidden ? "Show" : "Hide"}
                   </button>
@@ -646,7 +716,7 @@ function ApiMovies({
           </>
         ) : (
           <Empty
-            title={q ? "No movies match" : "No API movies yet"}
+            title={q ? `No ${kind} match` : `No API ${kind} yet`}
             description={q ? "Try another search." : "They appear here after the import starts."}
           />
         )}

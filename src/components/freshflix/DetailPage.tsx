@@ -338,7 +338,7 @@ function Player({ d, selectedVj, onVjChange }: { d: MediaDetail } & VjSelection)
           <div className="flex flex-wrap items-center gap-2">
             {d.kind === "movie" && (activeStream ? (
               <Button asChild size="sm" className="movie-download-button min-h-11">
-                <a href={activeStream.href} download={`${d.title}${activeStream.vj ? ` (${activeStream.vj})` : ""}.mp4`} rel="noreferrer">
+                <a href={activeStream.download ?? activeStream.href} download={`${d.title}${activeStream.vj ? ` (${activeStream.vj})` : ""}.mp4`} rel="noreferrer">
                   <Download />Download Movie
                 </a>
               </Button>

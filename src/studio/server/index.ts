@@ -1,7 +1,8 @@
 import { later, studioEnv, type Env } from "./env";
 import { currentManager, publicAuth, team } from "./auth";
 import { poster, publish, servePoster, serveVideo, titles, upload, vjs } from "./movies";
-import { advance, apiMovies, connected, streamLink, syncState } from "./reelplexi";
+import { advance, apiMovies, connected, syncState } from "./reelplexi";
+import { apiMedia } from "./public-movies";
 import { collect, dayOf, report, siteOrigins, tidy } from "./traffic";
 import { crossSite, fail, getSetting, int, j, now, readJson, setSetting } from "./util";
 
@@ -24,6 +25,8 @@ async function publicApi(env: Env, r: Request, url: URL): Promise<Response | nul
       : new Response("Not found", { status: 404 });
   }
   if (!p.startsWith("/api/public/studio/")) return null;
+  const media = await apiMedia(env, r, p);
+  if (media) return media;
   const o = r.headers.get("origin") || "",
     ok = siteOrigins(env, r).includes(o),
     cors: Record<string, string> = ok
@@ -60,7 +63,7 @@ async function overview(env: Env, r: Request): Promise<Response> {
     tidy(env).then(() => advance(env)),
   );
   const today = dayOf(now());
-  const [own, api, traffic, log] = await env.DB.batch([
+  const [own, api, traffic, log, series] = await env.DB.batch([
     env.DB.prepare(
       "SELECT COUNT(*) total,COALESCE(SUM(status='published'),0) published,COALESCE(SUM(file_bytes),0) bytes FROM titles",
     ),
@@ -71,6 +74,7 @@ async function overview(env: Env, r: Request): Promise<Response> {
     env.DB.prepare(
       "SELECT actor,action,detail,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 8",
     ),
+    env.DB.prepare("SELECT COUNT(*) n FROM catalog_series"),
   ]);
   let existing = null;
   try {
@@ -82,6 +86,7 @@ async function overview(env: Env, r: Request): Promise<Response> {
     own: own!.results[0],
     api: {
       ...(api!.results[0] as object),
+      series: Number((series!.results[0] as { n: number }).n),
       connected: connected(env),
       shown: (await getSetting(env, "api_public")) === "1",
       sync: await syncState(env),

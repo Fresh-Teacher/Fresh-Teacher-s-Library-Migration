@@ -327,3 +327,13 @@ details.fs-table summary {
   font-size: 12px;
   margin-top: 10px;
 }
+
+.fs-checks {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
