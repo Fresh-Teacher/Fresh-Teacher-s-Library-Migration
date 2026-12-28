@@ -3,6 +3,7 @@
  * client's own Studio address, never as another website. The key never leaves the server. */
 import { catalogKey, playerKey, type Env } from "./env";
 import type { Manager } from "./auth";
+import { requestPlayerGrant } from "./reelplexi-player";
 import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { audit, fail, getSetting, j, matchKey, now, readJson, setSetting, str } from "./util";
@@ -66,13 +67,13 @@ export function normalize(m: Raw) {
   };
 }
 const origin = async (env: Env) => await getSetting(env, "studio_origin");
-async function call(env: Env, path: string): Promise<any> {
+async function call(env: Env, path: string, requestOrigin?: string): Promise<any> {
   const key = catalogKey(env);
   if (!key)
     throw Object.assign(Error("Reelplexi is not connected yet. Add the API key in Cloudflare."), {
       status: 503,
     });
-  const site = await origin(env);
+  const site = requestOrigin || (await origin(env));
   const res = await fetch(base(env) + path, {
     headers: {
       authorization: `Bearer ${key}`,
@@ -378,9 +379,9 @@ export async function details(env: Env, kind: Kind, id: string) {
   if (m) await store(env, kind, [{ ...m, poster_url: m.poster, tmdb_id: m.tmdbId }]);
   return m;
 }
-async function mediaLink(env: Env, path: string, what: "stream" | "download"): Promise<Link> {
+async function mediaLink(env: Env, path: string, what: "stream" | "download", requestOrigin?: string): Promise<Link> {
   try {
-    const b = one(await call(env, `/${what}/${path}`)),
+    const b = one(await call(env, `/${what}/${path}`, requestOrigin)),
       url =
         what === "stream"
           ? s(b?.stream_url || b?.url)
@@ -486,6 +487,15 @@ export function hostedPlayer(env: Env, path: string) {
   const key = playerKey(env);
   return key ? `${base(env)}/embed/${path}?key=${encodeURIComponent(key)}&autoplay=1` : "";
 }
+/** Studio grants are freshly signed per playback; the configured key never enters the browser. */
+async function signedPlayer(env: Env, path: string, site?: string) {
+  return requestPlayerGrant({
+    apiBase: base(env),
+    key: catalogKey(env),
+    site: site || (await origin(env)),
+    path,
+  });
+}
 /** "Test connection": tries every part of Reelplexi the website needs and says which ones work. */
 async function testAll(env: Env) {
   const checks: { name: string; ok: boolean; note: string }[] = [];
@@ -515,15 +525,13 @@ async function testAll(env: Env) {
     show = m.id;
     return m.title;
   });
-  await check("Player key", async () => {
-    if (!playerKey(env))
-      throw Error(
-        "Not added yet. Add a second key, made only for the player, as REELPLEXI_PLAYER_KEY in Cloudflare.",
-      );
-    return "Added";
-  });
+  const player = async (path: string) => {
+    const grant = await signedPlayer(env, path);
+    if ("error" in grant) throw Error(grant.error);
+    return "Signed player grant received. Open a title to verify actual playback.";
+  };
   if (movie) {
-    await check("Movie player", () => link(`movie/${movie}`, "stream"));
+    await check("Movie player", () => player(`movie/${movie}`));
     await check("Movie download", () => link(`movie/${movie}`, "download"));
   }
   if (show) {
@@ -536,7 +544,7 @@ async function testAll(env: Env) {
       return `${e.length} in season 1`;
     });
     if (first) {
-      await check("Episode player", () => link(first, "stream"));
+      await check("Episode player", () => player(first));
       await check("Episode download", () => link(first, "download"));
     }
   }
@@ -563,10 +571,15 @@ export async function adminMedia(env: Env, r: Request): Promise<Response> {
     what = q.get("what") === "download" ? "download" : "stream";
   if (!/^(movie\/[\w-]{1,80}|tv\/[\w-]{1,80}\/\d{1,3}\/\d{1,4})$/.test(path))
     return fail("Not found", 404);
-  const player = hostedPlayer(env, path);
-  if (q.get("what") === "player") return j({ player });
-  const link = await freshLink(env, path, what);
-  return "error" in link ? fail(link.error, 502) : j(link);
+  if (q.get("what") === "player") {
+    const grant = await signedPlayer(env, path, new URL(r.url).origin);
+    return "error" in grant
+      ? fail(grant.error, 502)
+      : j({ player: grant.url }, 200, { "Cache-Control": "no-store" });
+  }
+  // Never reuse a signed provider link during an administrator's retry.
+  const link = await mediaLink(env, path, what, new URL(r.url).origin);
+  return "error" in link ? fail(link.error, 502) : j(link, 200, { "Cache-Control": "no-store" });
 }
 export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Response> {
   if (r.method === "GET") {

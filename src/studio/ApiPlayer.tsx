@@ -22,21 +22,6 @@ const save = (url: string, name = "") => {
   a.click();
   a.remove();
 };
-/** Asks for the first bytes from this browser, so a refusal can be read in Reelplexi's own words. */
-async function whyRefused(url: string) {
-  try {
-    const r = await fetch(url, { headers: { Range: "bytes=0-300" } });
-    if (r.ok) {
-      await r.body?.cancel();
-      return "";
-    }
-    const t = await r.text(),
-      d = JSON.parse(t) as { error?: string; message?: string };
-    return `Reelplexi refused the video (${r.status}): ${[d.error, d.message].filter(Boolean).join(", ").slice(0, 200)}`;
-  } catch {
-    return "";
-  }
-}
 /** Starts a download and says so. Used by the button on each title. */
 export async function startDownload(m: Pick) {
   if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
@@ -51,6 +36,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [src, setSrc] = useState<Link | null>(null),
     [hosted, setHosted] = useState(""),
     [direct, setDirect] = useState(false),
+    [retry, setRetry] = useState(0),
     [state, setState] = useState("Getting the video link…"),
     [bad, setBad] = useState(false),
     [saving, setSaving] = useState("");
@@ -66,21 +52,27 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         : "";
   useEffect(() => {
     if (m.kind !== "series") return;
+    let live = true;
+    setList(null);
+    setAt(null);
     say("Getting the episodes…");
     api<{ episodes: Episode[] }>(`/api/studio/api-media?series=${encodeURIComponent(m.id)}`)
       .then((d) => {
+        if (!live) return;
         setList(d.episodes);
         if (d.episodes[0]) setAt(d.episodes[0]);
         else say("Reelplexi has no episodes for this series yet.", true);
       })
-      .catch((e) => say(err(e), true));
-  }, [m]);
+      .catch((e) => live && say(err(e), true));
+    return () => { live = false; };
+  }, [m.kind, m.id]);
   useEffect(() => {
     let live = true;
     setSrc(null);
     setHosted("");
     setSaving("");
     if (m.kind === "upload") {
+      say("Loading the uploaded video…");
       setSrc({ url: `/api/studio/preview?id=${m.id}`, hls: false });
       return;
     }
@@ -95,7 +87,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       if (!live) return;
       if (player) {
         setHosted(player);
-        say("Reelplexi's player is open. Press play inside it.");
+        say("Signed player received. Press play inside the Reelplexi frame.");
         return;
       }
       const l = await link("stream", path);
@@ -106,27 +98,33 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     return () => {
       live = false;
     };
-  }, [m, path, direct]);
+  }, [m.kind, m.id, path, direct, retry]);
   useEffect(() => {
     const v = video.current;
     if (!v || !src) return;
     let stop = () => {},
       gone = false;
-    if (src.hls && !v.canPlayType("application/vnd.apple.mpegurl"))
+    const play = () => void v.play().catch(() => undefined);
+    if (src.hls && !v.canPlayType("application/vnd.apple.mpegurl")) {
       void import("hls.js").then(({ default: Hls }) => {
         if (gone) return;
+        if (!Hls.isSupported()) {
+          say("This browser does not support HLS. Try the Reelplexi player.", true);
+          return;
+        }
         const h = new Hls();
-        h.on(
-          Hls.Events.ERROR,
-          (_, d) => d.fatal && say(`The video did not load (${d.details}).`, true),
-        );
-        h.loadSource(src.url);
-        h.attachMedia(v);
         stop = () => h.destroy();
-      });
-    else v.src = src.url;
-    // Browsers may refuse to start with sound by themselves; the play button on the video still works.
-    void v.play().catch(() => undefined);
+        h.on(Hls.Events.ERROR, (_, d) => {
+          if (!gone && d.fatal) say("The video could not load. Try the Reelplexi player or retry.", true);
+        });
+        h.on(Hls.Events.MEDIA_ATTACHED, () => h.loadSource(src.url));
+        h.on(Hls.Events.MANIFEST_PARSED, play);
+        h.attachMedia(v);
+      }).catch(() => !gone && say("Could not load the HLS player. Please retry.", true));
+    } else {
+      v.src = src.url;
+      play();
+    }
     return () => {
       gone = true;
       stop();
@@ -168,6 +166,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         </header>
         {hosted && (
           <iframe
+            key={hosted}
             src={hosted}
             title={m.title}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
@@ -181,23 +180,22 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           controls
           playsInline
           preload="auto"
-          onLoadedMetadata={(e) =>
+          onCanPlay={(e) =>
             say(
               e.currentTarget.videoWidth
-                ? `Ready, ${length(e.currentTarget.duration)} long. Press play.`
-                : "Only sound was found. This browser cannot show this video's picture.",
+                ? `Ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`
+                : "This browser could not find a playable video picture. Try the Reelplexi player.",
               !e.currentTarget.videoWidth,
             )
           }
           onWaiting={() => say("Loading more of the video…")}
           onPlaying={() => say("Playing. It works.")}
           onError={() => {
-            if (!video.current?.getAttribute("src")) return;
-            if (src && m.kind !== "upload") void whyRefused(src.url).then((w) => w && say(w, true));
+            if (!src || !video.current?.error) return;
             say(
-              video.current.error?.code === 3
-                ? "The video arrived but this phone or browser cannot read it."
-                : "This phone or browser could not open the video. The file may be an MKV, or the link was refused.",
+              video.current.error.code === 3 || video.current.error.code === 4
+                ? "This device cannot decode the video format. Try the Reelplexi player."
+                : "The video could not be opened. Retry for a fresh link or try the Reelplexi player.",
               true,
             );
           }}
@@ -241,16 +239,20 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           </div>
         )}
         <div className="fs-actions">
-          {hosted || direct ? (
+          {m.kind !== "upload" && !!path && (
             <button className="fm-secondary" onClick={() => setDirect(!direct)}>
               <Play size={16} /> {direct ? "Reelplexi player" : "Try direct video"}
             </button>
-          ) : (
-            <button
-              className="fm-secondary"
-              disabled={!src}
-              onClick={() => void video.current?.play().catch(() => undefined)}
-            >
+          )}
+          <button
+            className="fm-secondary"
+            disabled={m.kind === "series" && !path}
+            onClick={() => setRetry((n) => n + 1)}
+          >
+            Retry player
+          </button>
+          {src && !hosted && (
+            <button className="fm-secondary" onClick={() => void video.current?.play().catch(() => undefined)}>
               <Play size={16} /> Play
             </button>
           )}
