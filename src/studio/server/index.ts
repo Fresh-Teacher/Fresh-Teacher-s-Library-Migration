@@ -1,7 +1,7 @@
 import { later, studioEnv, type Env } from "./env";
 import { currentManager, publicAuth, team } from "./auth";
 import { poster, publish, servePoster, serveVideo, titles, upload, vjs } from "./movies";
-import { advance, apiMovies, connected, syncState } from "./reelplexi";
+import { adminMedia, advance, apiMovies, connected, syncState } from "./reelplexi";
 import { apiMedia } from "./public-movies";
 import { collect, dayOf, report, siteOrigins, tidy } from "./traffic";
 import { crossSite, fail, getSetting, int, j, now, readJson, setSetting } from "./util";
@@ -125,6 +125,7 @@ export async function handleStudio(r: Request): Promise<Response> {
     if (route === "upload") return upload(env, r, me);
     if (route === "poster" && r.method === "POST") return poster(env, r, me);
     if (route === "vjs") return vjs(env, r, me);
+    if (route === "api-media" && r.method === "GET") return adminMedia(env, r);
     if (route === "api-movies") return apiMovies(env, r, me);
     if (route === "traffic") return report(env, r);
     if (route === "team") return team(env, r, me);

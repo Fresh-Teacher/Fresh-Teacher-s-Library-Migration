@@ -5,6 +5,7 @@ import {
   Activity,
   Clapperboard,
   CloudUpload,
+  Download,
   Eye,
   Film,
   HardDrive,
@@ -24,6 +25,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, date, num, size, time } from "./api";
+import { ApiPlayer, startDownload, type Pick } from "./ApiPlayer";
 import { loadExisting, type Existing } from "./existing";
 import { TrafficPage } from "./Traffic";
 import { blank, JobBar, toForm, UploadPage, useUploader, type Form } from "./Upload";
@@ -308,6 +310,7 @@ function Movies({
 }) {
   const [q, setQ] = useState(""),
     [f, setF] = useState("all"),
+    [pick, setPick] = useState<Pick | null>(null),
     rows = titles.filter(
       (t) =>
         (f === "all" || t.status === f) &&
@@ -322,8 +325,16 @@ function Movies({
       notify(err(e));
     }
   };
+  const own = (t: Title): Pick => ({
+    kind: "upload",
+    id: t.id,
+    title: t.title,
+    note: [t.year, t.vj_name].filter(Boolean).join(" · "),
+    file: t.source_file,
+  });
   return (
     <>
+      {pick && <ApiPlayer m={pick} close={() => setPick(null)} />}
       <Heading title="Uploaded movies" text="Movies uploaded from a computer into this Studio.">
         <button className="fm-primary" onClick={add}>
           <Plus size={18} /> Upload a movie
@@ -391,6 +402,24 @@ function Movies({
                     <td>{date(t.created_at)}</td>
                     <td>
                       <div className="fm-actions">
+                        {!!t.video_uid && (
+                          <>
+                            <button
+                              aria-label={`Play ${t.title}`}
+                              title="Play"
+                              onClick={() => setPick(own(t))}
+                            >
+                              <Play size={17} />
+                            </button>
+                            <button
+                              aria-label={`Download ${t.title}`}
+                              title="Download"
+                              onClick={() => void startDownload(own(t))}
+                            >
+                              <Download size={17} />
+                            </button>
+                          </>
+                        )}
                         <button aria-label={`Edit ${t.title}`} title="Edit" onClick={() => edit(t)}>
                           <Settings2 size={17} />
                         </button>
@@ -468,6 +497,7 @@ function ApiMovies({
     [page, setPage] = useState(1),
     [kind, setKind] = useState<"movies" | "series">("movies"),
     [checks, setChecks] = useState<{ name: string; ok: boolean; note: string }[] | null>(null),
+    [pick, setPick] = useState<Pick | null>(null),
     [busy, setBusy] = useState(false);
   const load = useCallback(
     () =>
@@ -537,6 +567,7 @@ function ApiMovies({
         title="API movies"
         text="Movies and series that come from Reelplexi. They are kept apart from uploaded movies."
       />
+      {pick && <ApiPlayer m={pick} close={() => setPick(null)} />}
       <div className="fs-two">
         <div className="fs-box">
           <h2>{d.connected ? "Reelplexi is connected" : "Reelplexi is not connected yet"}</h2>
@@ -681,6 +712,36 @@ function ApiMovies({
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
+                  <div className="fs-tile-row">
+                    <button
+                      className="go"
+                      aria-label={`Play ${m.title}`}
+                      onClick={() =>
+                        setPick({
+                          kind,
+                          id: m.id,
+                          title: m.title,
+                          note: [m.year, m.vj].filter(Boolean).join(" · "),
+                        })
+                      }
+                    >
+                      <Play size={14} /> {kind === "series" ? "Episodes" : "Play"}
+                    </button>
+                    {kind === "movies" && (
+                      <button
+                        aria-label={`Download ${m.title}`}
+                        title="Download"
+                        onClick={() => {
+                          notify("Getting the download link…");
+                          startDownload({ kind, id: m.id, title: m.title, note: "" })
+                            .then(() => notify("Download started"))
+                            .catch((e) => notify(`Download failed: ${err(e)}`));
+                        }}
+                      >
+                        <Download size={14} />
+                      </button>
+                    )}
+                  </div>
                   <button
                     disabled={busy}
                     onClick={() =>

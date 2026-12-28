@@ -412,7 +412,7 @@ export async function freshLink(env: Env, path: string, what: "stream" | "downlo
   return link;
 }
 
-export type Episode = { season: number; episode: number };
+export type Episode = { season: number; episode: number; title: string };
 /** Every season and episode of a series: read from Reelplexi when first opened, then kept and refreshed once a day. */
 export async function episodes(
   env: Env,
@@ -421,14 +421,14 @@ export async function episodes(
   const saved = async () =>
     (
       await env.DB.prepare(
-        "SELECT season,episode FROM catalog_episodes WHERE series_id=? ORDER BY season,episode",
+        "SELECT season,episode,title FROM catalog_episodes WHERE series_id=? ORDER BY season,episode",
       )
         .bind(t.provider_id)
         .all<Episode>()
     ).results;
   if (now() - t.episodes_at < 24 * 3600_000) return saved();
   const id = encodeURIComponent(t.provider_id),
-    found = new Map<string, Episode & { title: string }>();
+    found = new Map<string, Episode>();
   const add = (rows: Raw[], season: number) => {
     for (const m of rows) {
       const e = Number(m?.episode_number ?? m?.episode ?? m?.number),
@@ -529,6 +529,30 @@ async function testAll(env: Env) {
     }
   }
   return checks;
+}
+/** Play and download checks inside the Studio. Works for hidden titles too, and gives Reelplexi's own reason when it refuses. */
+export async function adminMedia(env: Env, r: Request): Promise<Response> {
+  const q = new URL(r.url).searchParams,
+    series = q.get("series");
+  if (series) {
+    const t = await env.DB.prepare(
+      "SELECT provider_id,seasons,episodes_at FROM catalog_series WHERE provider_id=?",
+    )
+      .bind(series)
+      .first<{ provider_id: string; seasons: number | null; episodes_at: number }>();
+    if (!t) return fail("Series not found", 404);
+    try {
+      return j({ episodes: await episodes(env, t) });
+    } catch (e) {
+      return fail((e as Error).message, 502);
+    }
+  }
+  const path = q.get("path") || "",
+    what = q.get("what") === "download" ? "download" : "stream";
+  if (!/^(movie\/[\w-]{1,80}|tv\/[\w-]{1,80}\/\d{1,3}\/\d{1,4})$/.test(path))
+    return fail("Not found", 404);
+  const link = await freshLink(env, path, what);
+  return "error" in link ? fail(link.error, 502) : j(link);
 }
 export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Response> {
   if (r.method === "GET") {

@@ -337,3 +337,95 @@ details.fs-table summary {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+.fs-tile-row {
+  display: flex;
+  gap: 6px;
+}
+.fs-tile-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  min-width: 38px;
+}
+.fs-tile-row .go {
+  flex: 1;
+  min-width: 0;
+  background: #f5cc46;
+  border-color: #f5cc46;
+  color: #14181a;
+  font-weight: 700;
+}
+.fs-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgb(0 0 0 / 78%);
+  overflow-y: auto;
+}
+.fs-modal > div {
+  width: min(760px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--fm-border);
+  border-radius: 16px;
+  background: #171c1e;
+}
+.fs-modal header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fs-modal h2 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.fs-modal header small {
+  color: var(--fm-muted);
+}
+.fs-modal header button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--fm-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fm-ink);
+}
+.fs-modal video {
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 10px;
+  background: #000;
+}
+.fs-modal p {
+  margin: 0;
+}
+.fs-pick {
+  display: grid;
+  grid-template-columns: minmax(122px, 1fr) 2fr;
+  gap: 8px;
+}
+.fs-pick select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--fm-border);
+  border-radius: 10px;
+  background: #0f1415;
+  color: var(--fm-ink);
+  font-size: 16px;
+}
+.fs-spin {
+  vertical-align: -2px;
+  animation: fm-spin 1s linear infinite;
+}
