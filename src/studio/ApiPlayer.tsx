@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 
 export type Pick = { title: string; note: string } & (
   { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
@@ -35,7 +35,8 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [at, setAt] = useState<Episode | null>(null),
     [src, setSrc] = useState<Link | null>(null),
     [hosted, setHosted] = useState(""),
-    [direct, setDirect] = useState(false),
+    [mode, setMode] = useState<"auto" | "direct" | "hosted">("auto"),
+    [directFailure, setDirectFailure] = useState(""),
     [retry, setRetry] = useState(0),
     [state, setState] = useState("Getting the video link…"),
     [bad, setBad] = useState(false),
@@ -77,28 +78,47 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       return;
     }
     if (!path) return;
-    say("Getting the video link…");
+    say(mode === "hosted" ? "Opening the Reelplexi player…" : "Getting a fresh direct video link…");
     void (async () => {
-      const { player } = direct
-        ? { player: "" }
-        : await api<{ player: string }>(
-            `/api/studio/api-media?what=player&path=${encodeURIComponent(path)}`,
-          );
-      if (!live) return;
-      if (player) {
+      if (mode === "hosted") {
+        const { player } = await api<{ player: string }>(
+          `/api/studio/api-media?what=player&path=${encodeURIComponent(path)}`,
+        );
+        if (!live) return;
+        if (!player) throw new Error("Reelplexi did not return a player.");
         setHosted(player);
-        say("Signed player received. Press play inside the Reelplexi frame.");
+        say("Reelplexi player available. Press play inside the frame.");
         return;
       }
       const l = await link("stream", path);
       if (!live) return;
-      say("Link received. Loading the video…");
+      if (!/^https:\/\//i.test(l.url)) throw new Error("Provider returned an invalid video address.");
+      say("Direct video link received. Loading…");
       setSrc(l);
-    })().catch((e) => live && say(err(e), true));
+    })().catch((e) => {
+      if (!live) return;
+      if (mode === "auto" && !(e instanceof ApiError && e.status === 401)) {
+        setDirectFailure(err(e));
+        setMode("hosted");
+      } else say(err(e), true);
+    });
     return () => {
       live = false;
     };
-  }, [m.kind, m.id, path, direct, retry]);
+  }, [m.kind, m.id, path, mode, retry]);
+  const failedDirect = (message: string) => {
+    if (m.kind !== "upload" && mode === "auto") {
+      setDirectFailure(message);
+      setMode("hosted");
+    } else {
+      say(message, true);
+    }
+  };
+  const retryAutomatic = () => {
+    setDirectFailure("");
+    setMode("auto");
+    setRetry((n) => n + 1);
+  };
   useEffect(() => {
     const v = video.current;
     if (!v || !src) return;
@@ -109,24 +129,31 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       void import("hls.js").then(({ default: Hls }) => {
         if (gone) return;
         if (!Hls.isSupported()) {
-          say("This browser does not support HLS. Try the Reelplexi player.", true);
+          failedDirect("This browser does not support HLS video.");
           return;
         }
-        const h = new Hls();
+        const h = new Hls({ enableWorker: true });
         stop = () => h.destroy();
         h.on(Hls.Events.ERROR, (_, d) => {
-          if (!gone && d.fatal) say("The video could not load. Try the Reelplexi player or retry.", true);
+          if (!gone && d.fatal) failedDirect("The HLS video could not load (" + d.type + ").");
         });
         h.on(Hls.Events.MEDIA_ATTACHED, () => h.loadSource(src.url));
         h.on(Hls.Events.MANIFEST_PARSED, play);
         h.attachMedia(v);
-      }).catch(() => !gone && say("Could not load the HLS player. Please retry.", true));
+      }).catch(() => !gone && failedDirect("Could not load the HLS player."));
     } else {
       v.src = src.url;
+      v.load();
       play();
     }
+    // A stalled connection may never dispatch a media error. Only switch if the browser
+    // still has no decoded data after the startup window; a paused but ready video is fine.
+    const startup = window.setTimeout(() => {
+      if (!gone && v.readyState < 2) failedDirect("Direct video did not become ready within 25 seconds.");
+    }, 25_000);
     return () => {
       gone = true;
+      window.clearTimeout(startup);
       stop();
       v.removeAttribute("src");
       v.load();
@@ -180,35 +207,40 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           controls
           playsInline
           preload="auto"
-          onCanPlay={(e) =>
-            say(
-              e.currentTarget.videoWidth
-                ? `Ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`
-                : "This browser could not find a playable video picture. Try the Reelplexi player.",
-              !e.currentTarget.videoWidth,
-            )
-          }
-          onWaiting={() => say("Loading more of the video…")}
-          onPlaying={() => say("Playing. It works.")}
+          onCanPlay={(e) => {
+            if (!src || hosted) return;
+            if (!e.currentTarget.videoWidth) {
+              failedDirect("This device could not decode a video picture.");
+              return;
+            }
+            say(`Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`);
+          }}
+          onWaiting={() => src && !hosted && say("Loading more of the video…")}
+          onPlaying={() => src && !hosted && say("Direct video is playing.")}
           onError={() => {
-            if (!src || !video.current?.error) return;
-            say(
+            if (!src || hosted || mode === "hosted" || !video.current?.error) return;
+            failedDirect(
               video.current.error.code === 3 || video.current.error.code === 4
-                ? "This device cannot decode the video format. Try the Reelplexi player."
-                : "The video could not be opened. Retry for a fresh link or try the Reelplexi player.",
-              true,
+                ? "This device cannot play the returned video format."
+                : "The direct video connection failed.",
             );
           }}
         />
         <p className={bad ? "fs-error" : "fs-note"} role="status">
           {!bad && /…$/.test(state) && <LoaderCircle size={15} className="fs-spin" />} {state}
         </p>
+        {directFailure && mode === "hosted" && (
+          <p className="fs-note">Direct video: {directFailure}</p>
+        )}
         {!!list?.length && at && (
           <div className="fs-pick">
             <select
               aria-label="Season"
               value={at.season}
-              onChange={(e) => setAt(list.find((x) => x.season === Number(e.target.value)) || at)}
+              onChange={(e) => {
+                setAt(list.find((x) => x.season === Number(e.target.value)) || at);
+                retryAutomatic();
+              }}
             >
               {seasons.map((s) => (
                 <option key={s} value={s}>
@@ -219,13 +251,14 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             <select
               aria-label="Episode"
               value={at.episode}
-              onChange={(e) =>
+              onChange={(e) => {
                 setAt(
                   list.find(
                     (x) => x.season === at.season && x.episode === Number(e.target.value),
                   ) || at,
-                )
-              }
+                );
+                retryAutomatic();
+              }}
             >
               {list
                 .filter((x) => x.season === at.season)
@@ -240,14 +273,14 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         )}
         <div className="fs-actions">
           {m.kind !== "upload" && !!path && (
-            <button className="fm-secondary" onClick={() => setDirect(!direct)}>
-              <Play size={16} /> {direct ? "Reelplexi player" : "Try direct video"}
+            <button className="fm-secondary" onClick={() => { setDirectFailure(""); setMode(mode === "hosted" ? "direct" : "hosted"); }}>
+              <Play size={16} /> {mode === "hosted" ? "Try direct video" : "Reelplexi player"}
             </button>
           )}
           <button
             className="fm-secondary"
             disabled={m.kind === "series" && !path}
-            onClick={() => setRetry((n) => n + 1)}
+            onClick={retryAutomatic}
           >
             Retry player
           </button>

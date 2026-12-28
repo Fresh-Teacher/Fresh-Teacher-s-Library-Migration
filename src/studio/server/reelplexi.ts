@@ -391,7 +391,7 @@ async function mediaLink(env: Env, path: string, what: "stream" | "download", re
       return { error: "The link contained the API key, so it was refused" };
     // Reelplexi sends whole video files (MP4 or MKV) through its own protected address, which only opens for
     // a viewer's browser on this website. A playlist is the exception and says so.
-    return { url, hls: /\.m3u8(\?|$)/i.test(url) || /mpegurl/i.test(s(b.type || b.format)) };
+    return { url, hls: b.hls === true || /\.m3u8(?:\?|$)/i.test(url) || /mpegurl|\bhls\b/i.test([b.type, b.format, b.mime_type, b.content_type].map(s).join(" ")) };
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -496,6 +496,13 @@ async function signedPlayer(env: Env, path: string, site?: string) {
     path,
   });
 }
+/** Match the Fast Movies fallback: use the configured, distinct domain-restricted player key,
+ * otherwise ask Reelplexi for a signed grant. Never expose the catalog key. */
+async function studioPlayer(env: Env, path: string, site?: string) {
+  const player = hostedPlayer(env, path);
+  if (player) return { url: player };
+  return signedPlayer(env, path, site);
+}
 /** "Test connection": tries every part of Reelplexi the website needs and says which ones work. */
 async function testAll(env: Env) {
   const checks: { name: string; ok: boolean; note: string }[] = [];
@@ -526,11 +533,12 @@ async function testAll(env: Env) {
     return m.title;
   });
   const player = async (path: string) => {
-    const grant = await signedPlayer(env, path);
+    const grant = await studioPlayer(env, path);
     if ("error" in grant) throw Error(grant.error);
-    return "Signed player grant received. Open a title to verify actual playback.";
+    return "Provider player address available. Open a title to verify actual playback.";
   };
   if (movie) {
+    await check("Movie direct stream", () => link(`movie/${movie}`, "stream"));
     await check("Movie player", () => player(`movie/${movie}`));
     await check("Movie download", () => link(`movie/${movie}`, "download"));
   }
@@ -544,6 +552,7 @@ async function testAll(env: Env) {
       return `${e.length} in season 1`;
     });
     if (first) {
+      await check("Episode direct stream", () => link(first, "stream"));
       await check("Episode player", () => player(first));
       await check("Episode download", () => link(first, "download"));
     }
@@ -572,7 +581,7 @@ export async function adminMedia(env: Env, r: Request): Promise<Response> {
   if (!/^(movie\/[\w-]{1,80}|tv\/[\w-]{1,80}\/\d{1,3}\/\d{1,4})$/.test(path))
     return fail("Not found", 404);
   if (q.get("what") === "player") {
-    const grant = await signedPlayer(env, path, new URL(r.url).origin);
+    const grant = await studioPlayer(env, path, new URL(r.url).origin);
     return "error" in grant
       ? fail(grant.error, 502)
       : j({ player: grant.url }, 200, { "Cache-Control": "no-store" });
