@@ -1,7 +1,7 @@
 import { later, studioEnv, type Env } from "./env";
 import { currentManager, publicAuth, team } from "./auth";
 import { poster, publish, servePoster, serveVideo, titles, upload, vjs } from "./movies";
-import { adminMedia, advance, apiMovies, connected, syncState, testAll } from "./reelplexi";
+import { adminMedia, advance, apiMovies, connected, syncState } from "./reelplexi";
 import { apiMedia } from "./public-movies";
 import { collect, dayOf, report, siteOrigins, tidy } from "./traffic";
 import { crossSite, fail, getSetting, int, j, now, readJson, setSetting } from "./util";
@@ -11,11 +11,6 @@ async function publicApi(env: Env, r: Request, url: URL): Promise<Response | nul
   const p = url.pathname;
   if (p === "/api/public/studio/tick" && r.method === "POST") {
     await tidy(env);
-    // A connection test can be asked for from the database, for support without an admin's password.
-    if (await getSetting(env, "test_wanted")) {
-      await setSetting(env, "test_wanted", "");
-      await setSetting(env, "test_result", JSON.stringify(await testAll(env)));
-    }
     await advance(env);
     return j({ ok: true });
   }

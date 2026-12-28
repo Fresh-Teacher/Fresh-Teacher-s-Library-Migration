@@ -22,6 +22,21 @@ const save = (url: string, name = "") => {
   a.click();
   a.remove();
 };
+/** Asks for the first bytes from this browser, so a refusal can be read in Reelplexi's own words. */
+async function whyRefused(url: string) {
+  try {
+    const r = await fetch(url, { headers: { Range: "bytes=0-300" } });
+    if (r.ok) {
+      await r.body?.cancel();
+      return "";
+    }
+    const t = await r.text(),
+      d = JSON.parse(t) as { error?: string; message?: string };
+    return `Reelplexi refused the video (${r.status}): ${[d.error, d.message].filter(Boolean).join(", ").slice(0, 200)}`;
+  } catch {
+    return "";
+  }
+}
 /** Starts a download and says so. Used by the button on each title. */
 export async function startDownload(m: Pick) {
   if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
@@ -34,6 +49,8 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [list, setList] = useState<Episode[] | null>(null),
     [at, setAt] = useState<Episode | null>(null),
     [src, setSrc] = useState<Link | null>(null),
+    [hosted, setHosted] = useState(""),
+    [direct, setDirect] = useState(false),
     [state, setState] = useState("Getting the video link…"),
     [bad, setBad] = useState(false),
     [saving, setSaving] = useState("");
@@ -61,6 +78,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
   useEffect(() => {
     let live = true;
     setSrc(null);
+    setHosted("");
     setSaving("");
     if (m.kind === "upload") {
       setSrc({ url: `/api/studio/preview?id=${m.id}`, hls: false });
@@ -68,17 +86,27 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     }
     if (!path) return;
     say("Getting the video link…");
-    link("stream", path)
-      .then((l) => {
-        if (!live) return;
-        say("Link received. Loading the video…");
-        setSrc(l);
-      })
-      .catch((e) => live && say(err(e), true));
+    void (async () => {
+      const { player } = direct
+        ? { player: "" }
+        : await api<{ player: string }>(
+            `/api/studio/api-media?what=player&path=${encodeURIComponent(path)}`,
+          );
+      if (!live) return;
+      if (player) {
+        setHosted(player);
+        say("Reelplexi's player is open. Press play inside it.");
+        return;
+      }
+      const l = await link("stream", path);
+      if (!live) return;
+      say("Link received. Loading the video…");
+      setSrc(l);
+    })().catch((e) => live && say(err(e), true));
     return () => {
       live = false;
     };
-  }, [m, path]);
+  }, [m, path, direct]);
   useEffect(() => {
     const v = video.current;
     if (!v || !src) return;
@@ -138,7 +166,17 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             <X size={20} />
           </button>
         </header>
+        {hosted && (
+          <iframe
+            src={hosted}
+            title={m.title}
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        )}
         <video
+          hidden={!!hosted}
           ref={video}
           controls
           playsInline
@@ -155,6 +193,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           onPlaying={() => say("Playing. It works.")}
           onError={() => {
             if (!video.current?.getAttribute("src")) return;
+            if (src && m.kind !== "upload") void whyRefused(src.url).then((w) => w && say(w, true));
             say(
               video.current.error?.code === 3
                 ? "The video arrived but this phone or browser cannot read it."
@@ -202,13 +241,19 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           </div>
         )}
         <div className="fs-actions">
-          <button
-            className="fm-secondary"
-            disabled={!src}
-            onClick={() => void video.current?.play().catch(() => undefined)}
-          >
-            <Play size={16} /> Play
-          </button>
+          {hosted || direct ? (
+            <button className="fm-secondary" onClick={() => setDirect(!direct)}>
+              <Play size={16} /> {direct ? "Reelplexi player" : "Try direct video"}
+            </button>
+          ) : (
+            <button
+              className="fm-secondary"
+              disabled={!src}
+              onClick={() => void video.current?.play().catch(() => undefined)}
+            >
+              <Play size={16} /> Play
+            </button>
+          )}
           <button
             className="fm-primary"
             disabled={m.kind === "series" && !at}

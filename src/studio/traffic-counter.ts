@@ -29,14 +29,19 @@ export function startTrafficCounter() {
     played = new Set();
     send({ type: "view", referrer: first ? document.referrer : "" });
   };
-  const once = (type: "play" | "fail") => (e: Event) => {
-    if (!(e.target instanceof HTMLVideoElement) || inStudio()) return;
+  const count = (type: "play" | "fail") => {
+    if (inStudio()) return;
     const m = movie();
     if (m && !played.has(type + m)) {
       played.add(type + m);
       send({ type, movie: m });
     }
   };
+  const once = (type: "play" | "fail") => (e: Event) => {
+    if (e.target instanceof HTMLVideoElement) count(type);
+  };
+  // The API's hosted player is another website's page: only its opening can be seen from here.
+  document.addEventListener("fresh:hosted-play", () => count("play"));
   // Media events do not bubble, so listen while they travel down (capture).
   document.addEventListener("playing", once("play"), true);
   document.addEventListener("error", once("fail"), true);

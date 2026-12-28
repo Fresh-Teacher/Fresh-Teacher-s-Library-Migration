@@ -34,7 +34,15 @@ export type MoviePlayerProps = {
   overlay?: ReactNode;
 };
 
+/** API titles play in Reelplexi's own hosted player, which brings its own controls. */
+function HostedPlayer({ src, title, onSlowLoadingChange }: MoviePlayerProps) {
+  useEffect(() => { document.dispatchEvent(new Event("fresh:hosted-play")); }, [src]);
+  return <iframe src={src} title={title} allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowFullScreen
+    referrerPolicy="strict-origin-when-cross-origin" onLoad={() => onSlowLoadingChange?.(false)} className="absolute inset-0 h-full w-full border-0 bg-black" />;
+}
+
 export default function MoviePlayer(props: MoviePlayerProps) {
+  if (props.src.startsWith("/api/public/studio/player/")) return <HostedPlayer {...props} />;
   return <PersistentVideoSlot selection={{ ...props, kind: "movie", youtube: props.youtube ?? false }} />;
 }
 

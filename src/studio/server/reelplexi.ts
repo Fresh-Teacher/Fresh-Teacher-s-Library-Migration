@@ -1,7 +1,7 @@
 /** Reelplexi connection, adapted from Fast Movies lib/reelplexi.ts and lib/catalog-sync.ts.
  * Uses the key created for this client (a Cloudflare secret) and always identifies itself as this
  * client's own Studio address, never as another website. The key never leaves the server. */
-import { catalogKey, type Env } from "./env";
+import { catalogKey, playerKey, type Env } from "./env";
 import type { Manager } from "./auth";
 import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
@@ -480,80 +480,14 @@ export async function episodes(
 
 const base = (env: Env) =>
   (env.CATALOG_API_BASE || "https://api.reelplexi.com/v1").replace(/\/$/, "");
-/** Nothing secret may leave the server in a message: neither the key nor a signed link. */
-const clean = (env: Env, text: string) =>
-  text
-    .split(catalogKey(env))
-    .join("[key]")
-    .replace(/eyJ[\w-]+(\.[\w-]+)*/g, "[token]")
-    .replace(/([?&][\w-]*(?:token|signature|sig|credential)=)[^&"\s]+/gi, "$1[hidden]")
-    .slice(0, 300);
-/** Reelplexi's own player for one title, opened with a signed pass (about an hour). The key itself is never in the address. */
-export async function playerPage(
-  env: Env,
-  path: string,
-): Promise<{ url: string } | { error: string }> {
-  const [kind, id, season, episode] = path.split("/") as [string, string, string?, string?],
-    q = new URLSearchParams({ content_id: id, content_type: kind });
-  if (season && episode) {
-    q.set("season", season);
-    q.set("episode", episode);
-  }
-  const site = await origin(env),
-    key = catalogKey(env);
-  const res = await fetch(`${base(env)}/embed/token?${q}`, {
-    method: "POST",
-    headers: { "x-api-key": key, ...(site ? { origin: site, referer: `${site}/` } : {}) },
-  });
-  const text = await res.text();
-  let b: Raw = {};
-  try {
-    b = one(JSON.parse(text));
-  } catch {
-    /* not JSON: shown as it is */
-  }
-  const token = s(b?.token);
-  let url = s(b?.embed_url);
-  if (!url && token) url = `${base(env)}/embed/${path}?token=${encodeURIComponent(token)}`;
-  if (!res.ok || !/^https:\/\//.test(url))
-    return { error: `Reelplexi's player answered ${res.status}: ${clean(env, text)}` };
-  if (url.includes(key)) return { error: "The player address contained the API key" };
-  return { url };
-}
-/** Opens an address the way his website does and says what came back. */
-async function peek(env: Env, url: string) {
-  const site = await origin(env);
-  const res = await fetch(url, {
-    headers: {
-      range: "bytes=0-400",
-      accept: "*/*",
-      "user-agent": "Mozilla/5.0 (compatible; FreshTVStudio/1.0; connection test)",
-      origin: site,
-      referer: `${site}/`,
-    },
-  });
-  const reader = res.body?.getReader(),
-    chunk = (await reader?.read())?.value ?? new Uint8Array();
-  await reader?.cancel().catch(() => undefined);
-  const hex = [...chunk.slice(0, 4)].map((x) => x.toString(16).padStart(2, "0")).join(""),
-    text = new TextDecoder().decode(chunk.slice(0, 600));
-  const what =
-    hex === "1a45dfa3"
-      ? "MKV file"
-      : text.slice(4, 8) === "ftyp"
-        ? "MP4 file"
-        : text.startsWith("#EXTM3U")
-          ? "HLS playlist"
-          : clean(env, text.replace(/\s+/g, " "));
-  return {
-    ok: res.ok,
-    note: `${res.status} ${res.headers.get("content-type") || ""}: ${what}`,
-    frame:
-      `${res.headers.get("x-frame-options") || ""} ${res.headers.get("content-security-policy") || ""}`.trim(),
-  };
+/** Reelplexi's hosted player (their "SeekStream ArtPlayer") for "movie/12" or "tv/34/1/2". It plays their MKV files too.
+ * Their videos only open inside a viewer's browser: servers are refused, so nothing here ever fetches a video. */
+export function hostedPlayer(env: Env, path: string) {
+  const key = playerKey(env);
+  return key ? `${base(env)}/embed/${path}?key=${encodeURIComponent(key)}&autoplay=1` : "";
 }
 /** "Test connection": tries every part of Reelplexi the website needs and says which ones work. */
-export async function testAll(env: Env) {
+async function testAll(env: Env) {
   const checks: { name: string; ok: boolean; note: string }[] = [];
   const check = async (name: string, run: () => Promise<string>) => {
     try {
@@ -565,16 +499,7 @@ export async function testAll(env: Env) {
   const link = async (path: string, what: "stream" | "download") => {
     const l = await mediaLink(env, path, what);
     if ("error" in l) throw Error(l.error);
-    const p = await peek(env, l.url);
-    if (!p.ok) throw Error(`The link came but did not open. ${p.note}`);
-    return p.note;
-  };
-  const player = async (path: string) => {
-    const l = await playerPage(env, path);
-    if ("error" in l) throw Error(l.error);
-    const p = await peek(env, l.url);
-    if (!p.ok) throw Error(`The player page did not open. ${p.note}`);
-    return `${p.note.slice(0, 40)} ${p.frame.slice(0, 160)}`;
+    return "Link received. Press Play or Download on a title to see it open.";
   };
   let movie = "",
     show = "";
@@ -590,9 +515,15 @@ export async function testAll(env: Env) {
     show = m.id;
     return m.title;
   });
+  await check("Player key", async () => {
+    if (!playerKey(env))
+      throw Error(
+        "Not added yet. Add a second key, made only for the player, as REELPLEXI_PLAYER_KEY in Cloudflare.",
+      );
+    return "Added";
+  });
   if (movie) {
     await check("Movie player", () => link(`movie/${movie}`, "stream"));
-    await check("Reelplexi player (movie)", () => player(`movie/${movie}`));
     await check("Movie download", () => link(`movie/${movie}`, "download"));
   }
   if (show) {
@@ -606,7 +537,6 @@ export async function testAll(env: Env) {
     });
     if (first) {
       await check("Episode player", () => link(first, "stream"));
-      await check("Reelplexi player (episode)", () => player(first));
       await check("Episode download", () => link(first, "download"));
     }
   }
@@ -633,6 +563,8 @@ export async function adminMedia(env: Env, r: Request): Promise<Response> {
     what = q.get("what") === "download" ? "download" : "stream";
   if (!/^(movie\/[\w-]{1,80}|tv\/[\w-]{1,80}\/\d{1,3}\/\d{1,4})$/.test(path))
     return fail("Not found", 404);
+  const player = hostedPlayer(env, path);
+  if (q.get("what") === "player") return j({ player });
   const link = await freshLink(env, path, what);
   return "error" in link ? fail(link.error, 502) : j(link);
 }

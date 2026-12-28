@@ -401,6 +401,13 @@ details.fs-table summary {
   background: transparent;
   color: var(--fm-ink);
 }
+.fs-modal video[hidden] {
+  display: none;
+}
+.fs-modal iframe {
+  border: 0;
+}
+.fs-modal iframe,
 .fs-modal video {
   width: 100%;
   aspect-ratio: 16/9;

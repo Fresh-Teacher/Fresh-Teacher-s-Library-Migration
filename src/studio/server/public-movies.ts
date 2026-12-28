@@ -5,7 +5,7 @@ import type { MediaCardData, MediaDetail } from "@/lib/freshflix/movie-catalog";
 import { FEED_PAGE_SIZE } from "@/lib/freshflix/feed-config";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { studioEnv, type Env } from "./env";
-import { connected, details, episodes, freshLink, onSite } from "./reelplexi";
+import { connected, details, episodes, freshLink, hostedPlayer, onSite } from "./reelplexi";
 import { fail, getSetting, withinLimit } from "./util";
 
 // Bundled movies use ids down to about -4.3 billion and TMDB uses positive ids, so these two ranges are free.
@@ -189,6 +189,7 @@ export const studioCategory = (page: number) =>
   });
 /** "m3u8" or "mp4": his player chooses by the ending. Asked once per title, then remembered. */
 async function ending(env: Env, table: string, t: Api | Show, path: string) {
+  if (hostedPlayer(env, path)) return "player";
   if (t.stream_type) return t.stream_type;
   const link = await freshLink(env, path, "stream");
   if ("error" in link) return null;
@@ -202,7 +203,7 @@ const MEDIA = "/api/public/studio";
 /** Play and download addresses for API titles. Each press gets a fresh link from Reelplexi; the key stays on the server. */
 export async function apiMedia(env: Env, r: Request, path: string): Promise<Response | null> {
   const m =
-    /^\/(play|download)\/(?:movie\/(\d{1,10})|tv\/(\d{1,10})\/(\d{1,3})\/(\d{1,4}))(?:\.(?:m3u8|mp4))?$/.exec(
+    /^\/(play|player|download)\/(?:movie\/(\d{1,10})|tv\/(\d{1,10})\/(\d{1,3})\/(\d{1,4}))(?:\.(?:m3u8|mp4))?$/.exec(
       path.slice(MEDIA.length),
     );
   if (!m) return null;
@@ -218,6 +219,19 @@ export async function apiMedia(env: Env, r: Request, path: string): Promise<Resp
   if (!t) return fail("Not found", 404);
   const id = encodeURIComponent(t.provider_id),
     title = m[2] ? `movie/${id}` : `tv/${id}/${Number(m[4])}/${Number(m[5])}`;
+  if (m[1] === "player") {
+    const url = hostedPlayer(env, title);
+    return url
+      ? new Response(null, {
+          status: 302,
+          headers: {
+            Location: url,
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+          },
+        })
+      : fail("This title cannot be played right now.", 502);
+  }
   let link = await freshLink(env, title, m[1] === "play" ? "stream" : "download");
   if (m[1] === "download" && "error" in link) {
     // Without a download link, a plain video file can still be saved from the player's address.
@@ -265,7 +279,7 @@ async function showDetail(env: Env, id: number): Promise<MediaDetail> {
     return {
       season,
       episodes,
-      urls: address("play", `.${type}`),
+      urls: type === "player" ? address("player", "") : address("play", `.${type}`),
       downloads: address("download", ""),
     };
   });
@@ -336,7 +350,10 @@ export async function studioDetail(
         ? [
             {
               vj: c.cardVj ?? "",
-              href: `${MEDIA}/play/movie/${t.n}.${type}`,
+              href:
+                type === "player"
+                  ? `${MEDIA}/player/movie/${t.n}`
+                  : `${MEDIA}/play/movie/${t.n}.${type}`,
               download: `${MEDIA}/download/movie/${t.n}`,
             },
           ]

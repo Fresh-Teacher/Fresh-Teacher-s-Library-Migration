@@ -48,7 +48,14 @@ export interface Env {
   CATALOG_API_KEY?: string;
   /** The same key under the name it was saved with in the Cloudflare dashboard. */
   "Reelplexi-API-KEY"?: string;
+  REELPLEXI_PLAYER_KEY?: string;
+  "Reelplexi-PLAYER-KEY"?: string;
 }
+/** A second Reelplexi key, only for their hosted player. It is visible in the player's address, so it must never be the main key. */
+export const playerKey = (env: Env) => {
+  const k = (env.REELPLEXI_PLAYER_KEY || env["Reelplexi-PLAYER-KEY"] || "").trim();
+  return k && k !== catalogKey(env) ? k : "";
+};
 export const catalogKey = (env: Env) =>
   (env.CATALOG_API_KEY || env["Reelplexi-API-KEY"] || "").trim();
 type Runtime = Request & {
