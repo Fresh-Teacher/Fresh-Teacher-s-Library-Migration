@@ -5,8 +5,18 @@ import type { MediaCardData, MediaDetail } from "@/lib/freshflix/movie-catalog";
 import { FEED_PAGE_SIZE } from "@/lib/freshflix/feed-config";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { studioEnv, type Env } from "./env";
-import { connected, details, episodes, freshLink, hostedPlayer, onSite } from "./reelplexi";
-import { fail, getSetting, withinLimit } from "./util";
+import { withKeys } from "./keys";
+import { vjName } from "./links";
+import {
+  apiPublic as apiShown,
+  details,
+  episodes,
+  freshLink,
+  hostedPlayer,
+  oldMode,
+  onSite,
+} from "./reelplexi";
+import { fail, withinLimit } from "./util";
 
 // Bundled movies use ids down to about -4.3 billion and TMDB uses positive ids, so these two ranges are free.
 const OWN = 10_000_000_000,
@@ -21,6 +31,10 @@ type Own = {
   minutes: number;
   poster_url: string;
   vj: string | null;
+  video_uid: string;
+  video_url: string;
+  download_url: string;
+  eps: number;
 };
 type Api = {
   n: number;
@@ -36,11 +50,11 @@ type Api = {
 };
 type Show = Omit<Api, "minutes"> & { seasons: number | null; episodes_at: number };
 const OWN_SQL =
-  "SELECT t.rowid AS n,t.id,t.title,t.genre,t.synopsis,t.year,t.minutes,t.poster_url,v.name AS vj FROM titles t LEFT JOIN vjs v ON v.id=t.vj_id WHERE t.status='published'";
+  "SELECT t.rowid AS n,t.id,t.title,t.genre,t.synopsis,t.year,t.minutes,t.poster_url,t.video_uid,t.video_url,t.download_url,(SELECT COUNT(*) FROM title_episodes e WHERE e.title_id=t.id) AS eps,v.name AS vj FROM titles t LEFT JOIN vjs v ON v.id=t.vj_id WHERE t.status='published'";
 const API_SQL =
-  "SELECT rowid AS n,provider_id,title,year,minutes,genres,description,poster_url,vj,stream_type FROM catalog_items WHERE hidden=0 AND on_site=0 AND match_key NOT IN (SELECT match_key FROM titles WHERE status='published')";
+  "SELECT rowid AS n,provider_id,title,year,minutes,genres,description,poster_url,vj,stream_type FROM catalog_items WHERE hidden=0 AND match_key NOT IN (SELECT match_key FROM titles WHERE status='published')";
 const SHOW_SQL =
-  "SELECT rowid AS n,provider_id,title,year,seasons,genres,description,poster_url,vj,stream_type,episodes_at FROM catalog_series WHERE hidden=0 AND on_site=0";
+  "SELECT rowid AS n,provider_id,title,year,seasons,genres,description,poster_url,vj,stream_type,episodes_at FROM catalog_series WHERE hidden=0 AND match_key NOT IN (SELECT match_key FROM titles WHERE status='published')";
 const runtime = (m: number | null) =>
   m ? (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`) : "";
 const card = (
@@ -64,20 +78,22 @@ const card = (
     ...(vj ? { lugandaVj: vj } : {}),
   };
 };
-const ownCard = (t: Own) => card(-(OWN + t.n), t, t.synopsis),
+const ownCard = (t: Own) => card(-(OWN + t.n), t, t.synopsis, t.eps ? "tv" : "movie"),
   apiCard = (t: Api) => card(-(API + t.n), t, t.description),
   showCard = (t: Show) => card(-(API + t.n), t, t.description, "tv");
-/** A title his catalogue already has is not offered a second time (also when he added it after the import). */
-const isNew = (t: Api) => !onSite(t),
-  isNewShow = (t: Show) => !hasLocalSeries(t.title);
-const apiShown = async (env: Env) =>
-  connected(env) && (await getSetting(env, "api_public")) === "1";
+/** Normally API titles lead and his old copy of the same title steps out (see his.ts).
+ * When the owner chose to keep every old title, an API copy of one is not offered a second time. */
+type Keep = { movie: (t: Api) => boolean; show: (t: Show) => boolean; sql: string };
+const keep = async (env: Env): Promise<Keep> =>
+  (await oldMode(env)) === "none"
+    ? { movie: (t) => !onSite(t), show: (t) => !hasLocalSeries(t.title), sql: " AND on_site=0" }
+    : { movie: () => true, show: () => true, sql: "" };
 async function safely<T>(fallback: T, run: (env: Env) => Promise<T>): Promise<T> {
   const env = studioEnv();
   if (!env) return fallback;
   // The website must keep working even if the Studio's database has a problem.
   try {
-    return await run(env);
+    return await run(await withKeys(env));
   } catch (e) {
     console.error(
       JSON.stringify({
@@ -97,28 +113,22 @@ export const studioRows = () =>
         `${OWN_SQL} ORDER BY t.featured DESC,t.published_at DESC LIMIT 20`,
       ).all<Own>()
     ).results;
-    const api = (await apiShown(env))
-      ? (
-          await env.DB.prepare(
-            `${API_SQL} ORDER BY year DESC,first_seen_at DESC LIMIT 60`,
-          ).all<Api>()
-        ).results
-          .filter(isNew)
-          .slice(0, 20)
-      : [];
-    const shows = (await apiShown(env))
-      ? (
-          await env.DB.prepare(
-            `${SHOW_SQL} ORDER BY year DESC,first_seen_at DESC LIMIT 40`,
-          ).all<Show>()
-        ).results
-          .filter(isNewShow)
-          .slice(0, 20)
-      : [];
+    let api: Api[] = [],
+      shows: Show[] = [];
+    if (await apiShown(env)) {
+      const k = await keep(env);
+      const [m, t] = await env.DB.batch([
+        env.DB.prepare(`${API_SQL}${k.sql} ORDER BY year DESC,first_seen_at DESC LIMIT 60`),
+        env.DB.prepare(`${SHOW_SQL}${k.sql} ORDER BY year DESC,first_seen_at DESC LIMIT 40`),
+      ]);
+      api = (m!.results as Api[]).filter(k.movie).slice(0, 20);
+      shows = (t!.results as Show[]).filter(k.show).slice(0, 20);
+    }
+    // API titles lead, then what was added in the Studio, then the website's own shelves.
     return [
-      { title: "New on Fresh TV", items: own.map(ownCard) },
       { title: STUDIO_CATEGORY.title, items: api.map(apiCard) },
       { title: "More new series", items: shows.map(showCard) },
+      { title: "New on Fresh TV", items: own.map(ownCard) },
     ].filter((r) => r.items.length);
   });
 export const studioSearch = (query: string) =>
@@ -133,49 +143,49 @@ export const studioSearch = (query: string) =>
         .bind(like, like)
         .all<Own>()
     ).results;
-    const api = (await apiShown(env))
-      ? (
-          await env.DB.prepare(
-            `${API_SQL} AND (title LIKE ? ESCAPE '\\' OR vj LIKE ? ESCAPE '\\') ORDER BY year DESC LIMIT 40`,
-          )
-            .bind(like, like)
-            .all<Api>()
-        ).results
-          .filter(isNew)
-          .slice(0, 24)
-      : [];
-    const shows = (await apiShown(env))
-      ? (
-          await env.DB.prepare(
-            `${SHOW_SQL} AND (title LIKE ? ESCAPE '\\' OR vj LIKE ? ESCAPE '\\') ORDER BY year DESC LIMIT 24`,
-          )
-            .bind(like, like)
-            .all<Show>()
-        ).results.filter(isNewShow)
-      : [];
-    return [...own.map(ownCard), ...api.map(apiCard), ...shows.map(showCard)];
+    let api: Api[] = [],
+      shows: Show[] = [];
+    if (await apiShown(env)) {
+      const k = await keep(env),
+        match =
+          " AND (title LIKE ? ESCAPE '\\' OR vj LIKE ? ESCAPE '\\') ORDER BY year DESC LIMIT 40";
+      const [m, t] = await env.DB.batch([
+        env.DB.prepare(API_SQL + k.sql + match).bind(like, like),
+        env.DB.prepare(SHOW_SQL + k.sql + match).bind(like, like),
+      ]);
+      api = (m!.results as Api[]).filter(k.movie).slice(0, 24);
+      shows = (t!.results as Show[]).filter(k.show).slice(0, 24);
+    }
+    return [...api.map(apiCard), ...shows.map(showCard), ...own.map(ownCard)];
   });
-/** Every series from the API, for his Luganda Series page. */
+/** Every series added in the Studio or by the API, for his Luganda Series page. */
 export const studioSeries = () =>
-  safely<MediaCardData[]>([], async (env) =>
-    (await apiShown(env))
-      ? (
-          await env.DB.prepare(`${SHOW_SQL} ORDER BY year DESC,title LIMIT 5000`).all<Show>()
-        ).results
-          .filter(isNewShow)
-          // The list shows only covers and names, so the long descriptions stay out of the page.
-          .map((t) => ({ ...showCard(t), overview: "" }))
-      : [],
-  );
+  safely<MediaCardData[]>([], async (env) => {
+    const own = (
+      await env.DB.prepare(
+        `SELECT * FROM (${OWN_SQL}) WHERE eps>0 ORDER BY year DESC,title LIMIT 2000`,
+      ).all<Own>()
+    ).results;
+    let shows: Show[] = [];
+    if (await apiShown(env)) {
+      const k = await keep(env);
+      shows = (
+        await env.DB.prepare(`${SHOW_SQL}${k.sql} ORDER BY year DESC,title LIMIT 5000`).all<Show>()
+      ).results.filter(k.show);
+    }
+    // The list shows only covers and names, so the long descriptions stay out of the page.
+    return [...shows.map(showCard), ...own.map(ownCard)].map((c) => ({ ...c, overview: "" }));
+  });
 /** All API movies, page by page, on their own category page. */
 export const studioCategory = (page: number) =>
   safely(null, async (env) => {
     if (!(await apiShown(env))) return null;
+    const k = await keep(env);
     const [rows, n] = await env.DB.batch([
       env.DB.prepare(
-        `${API_SQL} ORDER BY year DESC,first_seen_at DESC,rowid LIMIT ? OFFSET ?`,
+        `${API_SQL}${k.sql} ORDER BY year DESC,first_seen_at DESC,rowid LIMIT ? OFFSET ?`,
       ).bind(FEED_PAGE_SIZE, (page - 1) * FEED_PAGE_SIZE),
-      env.DB.prepare(`SELECT COUNT(*) n FROM (${API_SQL})`),
+      env.DB.prepare(`SELECT COUNT(*) n FROM (${API_SQL}${k.sql})`),
     ]);
     const total = Number((n!.results[0] as { n: number }).n);
     return {
@@ -183,8 +193,74 @@ export const studioCategory = (page: number) =>
       title: STUDIO_CATEGORY.title,
       description: STUDIO_CATEGORY.description,
       total,
-      items: (rows!.results as Api[]).filter(isNew).map(apiCard),
+      items: (rows!.results as Api[]).filter(k.movie).map(apiCard),
       nextPage: page * FEED_PAGE_SIZE < total ? page + 1 : null,
+    };
+  });
+/** His genre numbers and the words used for them by Reelplexi and the Studio. */
+const GENRE_WORDS: Record<number, string[]> = {
+  28: ["Action"],
+  35: ["Comedy"],
+  878: ["Science Fiction", "Sci-Fi"],
+  27: ["Horror"],
+  10749: ["Romance"],
+  16: ["Animation"],
+  53: ["Thriller"],
+  80: ["Crime"],
+  12: ["Adventure"],
+  99: ["Documentary"],
+  10751: ["Family"],
+  14: ["Fantasy"],
+  18: ["Drama"],
+  36: ["History"],
+  10402: ["Music"],
+  9648: ["Mystery"],
+  10752: ["War"],
+  37: ["Western"],
+  10770: ["TV Movie"],
+};
+export type FeedFilter = { vj?: string; genreId?: number; translated?: boolean };
+type FeedRow = Omit<Api, "provider_id" | "minutes" | "stream_type"> & { src: number };
+/** Studio and API movies for his ordinary pages (all movies, one VJ, one genre): API first, then the Studio's own. */
+export const studioFeed = (f: FeedFilter, offset: number, limit: number) =>
+  safely<{ items: MediaCardData[]; total: number }>({ items: [], total: 0 }, async (env) => {
+    const shown = await apiShown(env),
+      k = shown ? await keep(env) : null,
+      args: unknown[] = [];
+    const parts = [
+      `SELECT 2 AS src,n,title,year,genre_list AS genres,synopsis AS description,poster_url,COALESCE(vj,'') AS vj,published_at AS at FROM (SELECT o.*,'["'||o.genre||'"]' AS genre_list,(SELECT published_at FROM titles WHERE id=o.id) AS published_at FROM (${OWN_SQL}) o WHERE eps=0)`,
+    ];
+    if (k)
+      parts.push(
+        `SELECT 1 AS src,n,title,year,genres,description,poster_url,vj,year AS at FROM (${API_SQL}${k.sql})`,
+      );
+    let where = "1=1";
+    if (f.vj !== undefined) {
+      where += " AND replace(replace(replace(lower(vj),'vj',''),' ',''),'.','')=?";
+      args.push(vjName(f.vj));
+    }
+    if (f.genreId !== undefined) {
+      const words = GENRE_WORDS[f.genreId] ?? [];
+      if (!words.length) return { items: [], total: 0 };
+      where += ` AND (${words.map(() => "genres LIKE ?").join(" OR ")})`;
+      args.push(...words.map((w) => `%"${w}"%`));
+    }
+    if (f.translated !== undefined) {
+      const none = "(vj='' OR lower(replace(vj,' ','-'))='non-translated')";
+      where += f.translated ? ` AND NOT ${none}` : ` AND ${none}`;
+    }
+    const from = `FROM (${parts.join(" UNION ALL ")}) WHERE ${where}`;
+    const [rows, n] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT * ${from} ORDER BY src,at DESC,year DESC,n DESC LIMIT ? OFFSET ?`,
+      ).bind(...args, limit, offset),
+      env.DB.prepare(`SELECT COUNT(*) n ${from}`).bind(...args),
+    ]);
+    return {
+      items: (rows!.results as FeedRow[]).map((t) =>
+        card(-((t.src === 1 ? API : OWN) + t.n), t, t.description),
+      ),
+      total: Number((n!.results[0] as { n: number }).n),
     };
   });
 /** "m3u8" or "mp4": his player chooses by the ending. Asked once per title, then remembered. */
@@ -288,9 +364,7 @@ async function showDetail(env: Env, id: number): Promise<MediaDetail> {
       await env.DB.prepare(`${SHOW_SQL} AND ${where} ORDER BY year DESC LIMIT 14`)
         .bind(...args)
         .all<Show>()
-    ).results
-      .filter(isNewShow)
-      .map((x) => ({ ...showCard(x), overview: "" }));
+    ).results.map((x) => ({ ...showCard(x), overview: "" }));
   const more = t.description ? null : await details(env, "series", t.provider_id).catch(() => null);
   const c = showCard({ ...t, description: more?.description || t.description });
   return {
@@ -315,14 +389,72 @@ async function showDetail(env: Env, id: number): Promise<MediaDetail> {
     },
   };
 }
+type OwnEpisode = { season: number; episode: number; video_url: string; download_url: string };
+/** A series added by link in the Studio. */
+async function ownShow(env: Env, t: Own): Promise<MediaDetail> {
+  const all = (
+    await env.DB.prepare(
+      "SELECT season,episode,video_url,download_url FROM title_episodes WHERE title_id=? ORDER BY season,episode",
+    )
+      .bind(t.id)
+      .all<OwnEpisode>()
+  ).results;
+  const seasons = [...new Set(all.map((e) => e.season))].map((season) => {
+    const have = new Map(all.filter((e) => e.season === season).map((e) => [e.episode, e])),
+      episodes = Math.max(...have.keys()),
+      list = (pick: (e: OwnEpisode) => string) =>
+        Array.from({ length: episodes }, (_, i) => {
+          const e = have.get(i + 1);
+          return e ? pick(e) : "";
+        });
+    return {
+      season,
+      episodes,
+      urls: list((e) => e.video_url),
+      ...([...have.values()].some((e) => e.download_url)
+        ? { downloads: list((e) => e.download_url || e.video_url) }
+        : {}),
+    };
+  });
+  const others = (
+    await env.DB.prepare(
+      `SELECT * FROM (${OWN_SQL}) WHERE eps>0 AND id<>? ORDER BY year DESC LIMIT 14`,
+    )
+      .bind(t.id)
+      .all<Own>()
+  ).results.map((x) => ({ ...ownCard(x), overview: "" }));
+  const c = ownCard(t);
+  return {
+    ...c,
+    genres: [t.genre],
+    runtime: "",
+    tagline: "",
+    trailerKey: null,
+    cast: [],
+    similar: [],
+    series: {
+      show: {
+        title: t.title,
+        vj: c.cardVj ?? "",
+        slug: `studio-own-${t.n}`,
+        thumbnail: t.poster_url || null,
+        template: "",
+        seasons,
+      },
+      more: [],
+      others,
+    },
+  };
+}
 export async function studioDetail(
   id: number,
   kind: "movie" | "tv" = "movie",
 ): Promise<MediaDetail> {
-  const env = studioEnv(),
+  const bare = studioEnv(),
     gone = () => new Error("Movie or series is unavailable");
-  if (!env) throw gone();
-  if (kind === "tv") return showDetail(env, id);
+  if (!bare) throw gone();
+  const env = await withKeys(bare);
+  if (kind === "tv" && id <= -API) return showDetail(env, id);
   if (id <= -API) {
     const t = (await apiShown(env))
       ? await env.DB.prepare(`${API_SQL} AND rowid=?`)
@@ -365,6 +497,8 @@ export async function studioDetail(
     .bind(-id - OWN)
     .first<Own>();
   if (!t) throw gone();
+  if (t.eps) return ownShow(env, t);
+  const href = t.video_uid ? `${MEDIA}/video/${t.id}` : t.video_url;
   return {
     ...ownCard(t),
     genres: [t.genre],
@@ -373,7 +507,9 @@ export async function studioDetail(
     trailerKey: null,
     cast: [],
     similar: [],
-    streams: [{ vj: t.vj ?? "", href: `/api/public/studio/video/${t.id}` }],
+    streams: href
+      ? [{ vj: t.vj ?? "", href, ...(t.download_url ? { download: t.download_url } : {}) }]
+      : [],
     streamsTranslated: !!t.vj,
   };
 }

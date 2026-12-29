@@ -1,6 +1,6 @@
 import "./studio.css";
 import "./fresh.css";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
   Clapperboard,
@@ -9,8 +9,12 @@ import {
   Eye,
   Film,
   HardDrive,
+  History,
+  House,
+  KeyRound,
   LayoutDashboard,
   Library,
+  Link2,
   LogOut,
   Menu,
   Mic,
@@ -27,6 +31,9 @@ import {
 import { api, date, num, size, time } from "./api";
 import { ApiPlayer, startDownload, type Pick } from "./ApiPlayer";
 import { loadExisting, type Existing } from "./existing";
+import { ExistingPage } from "./ExistingPage";
+import { LinksPage } from "./Links";
+import { FrontPage, HistoryPage, LogRows } from "./Manage";
 import { TrafficPage } from "./Traffic";
 import { blank, JobBar, toForm, UploadPage, useUploader, type Form } from "./Upload";
 import { Empty, Field, Heading, Status, type Notify, type Title, type Vj } from "./ui";
@@ -47,9 +54,12 @@ type Over = {
     hidden: number;
     series: number;
     connected: boolean;
+    own: boolean;
     shown: boolean;
     sync: Sync;
   };
+  attention: { fails: { movie: string; n: number }[]; drafts: number; covers: number };
+  changes: { hidden: number; total: number };
   today: { visitors: number; views: number; plays: number; links: number; fails: number };
   existing: {
     movies: number;
@@ -61,16 +71,30 @@ type Over = {
   activity: { actor: string; action: string; detail: string; created_at: number }[];
 };
 type Tab =
-  "home" | "movies" | "upload" | "api" | "existing" | "vjs" | "traffic" | "team" | "settings";
+  | "front"
+  | "history"
+  | "links"
+  | "home"
+  | "movies"
+  | "upload"
+  | "api"
+  | "existing"
+  | "vjs"
+  | "traffic"
+  | "team"
+  | "settings";
 const PAGES: { id: Tab; name: string; group: string; icon: typeof Film }[] = [
   { id: "home", name: "Dashboard", group: "", icon: LayoutDashboard },
   { id: "traffic", name: "Traffic", group: "", icon: Activity },
+  { id: "links", name: "Add by link", group: "Movies", icon: Link2 },
   { id: "upload", name: "Upload a movie", group: "Movies", icon: CloudUpload },
-  { id: "movies", name: "Uploaded movies", group: "Movies", icon: Clapperboard },
+  { id: "movies", name: "My movies", group: "Movies", icon: Clapperboard },
   { id: "api", name: "API movies", group: "Movies", icon: Plug },
   { id: "existing", name: "Already on website", group: "Movies", icon: Library },
   { id: "vjs", name: "VJs", group: "Movies", icon: Mic },
+  { id: "front", name: "Front page", group: "Manage", icon: House },
   { id: "team", name: "Admins", group: "Manage", icon: Users },
+  { id: "history", name: "History", group: "Manage", icon: History },
   { id: "settings", name: "Settings", group: "Manage", icon: Settings2 },
 ];
 const err = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
@@ -195,14 +219,28 @@ const ACTIONS: Record<string, string> = {
   api_movies_shown: "showed API movies",
   api_movies_hidden: "hid API movies",
   changed_role: "changed a role",
+  added_by_link: "published by link",
+  saved_by_link: "saved a draft by link",
+  hid_title: "hid a website title",
+  showed_title: "showed a website title",
+  changed_title: "changed a website title",
+  restored_title: "undid changes to a website title",
+  hid_shelf: "hid a front page shelf",
+  showed_shelf: "showed a front page shelf",
+  connected_api: "connected their Reelplexi key",
+  disconnected_api: "removed their Reelplexi key",
+  changed_api_order: "changed how old movies behave",
 };
-function Home({ o, go }: { o: Over; go: (t: Tab) => void }) {
+function Home({ o, go, find }: { o: Over; go: (t: Tab) => void; find: (title: string) => void }) {
   const x = o.existing;
   return (
     <>
       <Heading title="Dashboard" text="All movies and today’s traffic in one place.">
-        <button className="fm-primary" onClick={() => go("upload")}>
-          <Plus size={18} /> Upload a movie
+        <button className="fm-primary" onClick={() => go("links")}>
+          <Link2 size={18} /> Add by link
+        </button>
+        <button className="fm-secondary" onClick={() => go("upload")}>
+          <CloudUpload size={18} /> Upload
         </button>
       </Heading>
       <h2 className="fs-h">Movies</h2>
@@ -214,13 +252,13 @@ function Home({ o, go }: { o: Over; go: (t: Tab) => void }) {
           <strong>{x ? num(x.movies + x.nonTranslated) : "…"}</strong>
           <small>
             {x
-              ? `movies, plus ${num(x.series)} series with ${num(x.episodes)} episodes`
-              : "Counting his list"}
+              ? `movies, plus ${num(x.series)} series with ${num(x.episodes)} episodes${o.changes.hidden ? `. ${num(o.changes.hidden)} hidden` : ""}`
+              : "Counting the list"}
           </small>
         </button>
         <button className="fs-card" onClick={() => go("movies")}>
           <span>
-            <Clapperboard size={17} /> Uploaded here
+            <Clapperboard size={17} /> Added here
           </span>
           <strong>{num(o.own.total)}</strong>
           <small>
@@ -270,23 +308,66 @@ function Home({ o, go }: { o: Over; go: (t: Tab) => void }) {
           </button>
         ))}
       </div>
+      {(!!o.attention.fails.length || !!o.attention.drafts || !!o.attention.covers) && (
+        <div className="fs-box" style={{ marginBottom: 18 }}>
+          <h2>Needs your attention</h2>
+          <p>Small things to fix</p>
+          <div className="fs-rows">
+            {o.attention.fails.map((f) => (
+              <div className="fs-row" key={f.movie}>
+                <div>
+                  <b>{f.movie}</b>
+                  <small>
+                    Did not play {num(f.n)} {f.n === 1 ? "time" : "times"} in the last 7 days
+                  </small>
+                </div>
+                <button className="fm-secondary" onClick={() => find(f.movie)}>
+                  Fix
+                </button>
+              </div>
+            ))}
+            {!!o.attention.drafts && (
+              <div className="fs-row">
+                <div>
+                  <b>
+                    {num(o.attention.drafts)} {o.attention.drafts === 1 ? "draft" : "drafts"} not
+                    published
+                  </b>
+                  <small>Customers do not see drafts</small>
+                </div>
+                <button className="fm-secondary" onClick={() => go("movies")}>
+                  Open
+                </button>
+              </div>
+            )}
+            {!!o.attention.covers && (
+              <div className="fs-row">
+                <div>
+                  <b>{num(o.attention.covers)} without a cover</b>
+                  <small>A cover makes more people open the movie</small>
+                </div>
+                <button className="fm-secondary" onClick={() => go("movies")}>
+                  Open
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       <div className="fs-box">
         <h2>Latest changes</h2>
         <p>What admins did in the Studio</p>
         {o.activity.length ? (
-          <div className="fs-rows">
-            {o.activity.map((a, i) => (
-              <div className="fs-row" key={i}>
-                <div>
-                  <b>
-                    {a.actor.split("@")[0]} {ACTIONS[a.action] || a.action.replaceAll("_", " ")}
-                  </b>
-                  <small>{a.detail}</small>
-                </div>
-                <small>{time(a.created_at)}</small>
-              </div>
-            ))}
-          </div>
+          <>
+            <LogRows rows={o.activity} words={ACTIONS} />
+            <button
+              className="fm-text-button"
+              style={{ marginTop: 12 }}
+              onClick={() => go("history")}
+            >
+              See everything
+            </button>
+          </>
         ) : (
           <p className="fs-note">Nothing yet.</p>
         )}
@@ -295,6 +376,7 @@ function Home({ o, go }: { o: Over; go: (t: Tab) => void }) {
   );
 }
 
+const playable = (t: Title) => !!(t.video_uid || t.video_url || t.episodes);
 function Movies({
   titles,
   edit,
@@ -311,9 +393,15 @@ function Movies({
   const [q, setQ] = useState(""),
     [f, setF] = useState("all"),
     [pick, setPick] = useState<Pick | null>(null),
+    [chosen, setChosen] = useState<Set<string>>(new Set()),
+    [busy, setBusy] = useState(false),
+    [max, setMax] = useState(100),
     rows = titles.filter(
       (t) =>
-        (f === "all" || t.status === f) &&
+        (f === "all" ||
+          t.status === f ||
+          (f === "nocover" && !t.poster_url) ||
+          (f === "novideo" && !playable(t))) &&
         `${t.title} ${t.vj_name || ""} ${t.genre}`.toLowerCase().includes(q.toLowerCase()),
     );
   const act = async (fn: () => Promise<unknown>, ok: string) => {
@@ -325,20 +413,81 @@ function Movies({
       notify(err(e));
     }
   };
-  const own = (t: Title): Pick => ({
-    kind: "upload",
-    id: t.id,
-    title: t.title,
-    note: [t.year, t.vj_name].filter(Boolean).join(" · "),
-    file: t.source_file,
-  });
+  const own = (t: Title): Pick => {
+    const x = { title: t.title, note: [t.year, t.vj_name].filter(Boolean).join(" · ") };
+    return t.video_uid
+      ? { ...x, kind: "upload", id: t.id, file: t.source_file }
+      : { ...x, kind: "link", id: t.video_url };
+  };
+  // One after another, so a problem with one title does not stop the others.
+  const bulk = async (what: "publish" | "unpublish" | "delete") => {
+    const list = titles.filter((t) => chosen.has(t.id));
+    if (
+      what === "delete" &&
+      !confirm(`Delete ${list.length} titles and their videos? This cannot be undone.`)
+    )
+      return;
+    setBusy(true);
+    let done = 0,
+      why = "";
+    for (const t of list)
+      try {
+        if (what === "delete") await api(`/api/studio/titles?id=${t.id}`, undefined, "DELETE");
+        else await api("/api/studio/publish", { id: t.id, action: what });
+        done++;
+      } catch (e) {
+        why = `${t.title}: ${err(e)}`;
+      }
+    await refresh();
+    setChosen(new Set());
+    setBusy(false);
+    notify(`${num(done)} done${why ? `. ${num(list.length - done)} not done. ${why}` : ""}`);
+  };
+  const download = () => {
+    const cell = (v: unknown) =>
+      `"${String(v ?? "")
+        .replace(/^[=+@-]/, "'$&")
+        .replaceAll('"', '""')}"`;
+    const csv = [
+      "Title,Year,VJ,Category,Type,Status,Video link,Download link,Cover,Description",
+      ...rows.map((t) =>
+        [
+          t.title,
+          t.year,
+          t.vj_name,
+          t.genre,
+          t.kind,
+          t.status === "published" ? "Live" : "Draft",
+          t.video_url,
+          t.download_url,
+          t.poster_url,
+          t.synopsis,
+        ]
+          .map(cell)
+          .join(","),
+      ),
+    ].join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+    a.download = "fresh-tv-movies.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
   return (
     <>
       {pick && <ApiPlayer m={pick} close={() => setPick(null)} />}
-      <Heading title="Uploaded movies" text="Movies uploaded from a computer into this Studio.">
+      <Heading
+        title="My movies"
+        text="Movies and series added in this Studio, by link or by upload."
+      >
         <button className="fm-primary" onClick={add}>
-          <Plus size={18} /> Upload a movie
+          <Plus size={18} /> Add by link
         </button>
+        {!!rows.length && (
+          <button className="fm-secondary" onClick={download}>
+            <Download size={17} /> Save as a sheet
+          </button>
+        )}
       </Heading>
       <section className="fm-panel">
         <div className="fm-controls">
@@ -356,29 +505,84 @@ function Movies({
               <option value="all">All</option>
               <option value="published">Live</option>
               <option value="draft">Drafts</option>
+              <option value="nocover">Without a cover</option>
+              <option value="novideo">Without a video</option>
             </select>
           </div>
         </div>
+        {!!chosen.size && (
+          <div className="fs-bulk">
+            <b>{num(chosen.size)} chosen</b>
+            <button className="fm-secondary" disabled={busy} onClick={() => void bulk("publish")}>
+              Publish
+            </button>
+            <button className="fm-secondary" disabled={busy} onClick={() => void bulk("unpublish")}>
+              Unpublish
+            </button>
+            <button
+              className="fm-text-button fm-text-danger"
+              disabled={busy}
+              onClick={() => void bulk("delete")}
+            >
+              Delete drafts
+            </button>
+            <button className="fm-text-button" onClick={() => setChosen(new Set())}>
+              Clear
+            </button>
+          </div>
+        )}
         {rows.length ? (
           <div className="fm-table-scroll">
             <table className="fm-table fm-library-table">
               <thead>
                 <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      aria-label="Choose all"
+                      checked={!!rows.length && rows.every((t) => chosen.has(t.id))}
+                      onChange={(e) =>
+                        setChosen(new Set(e.target.checked ? rows.map((t) => t.id) : []))
+                      }
+                    />
+                  </th>
                   <th>MOVIE</th>
                   <th>VJ</th>
                   <th>STATUS</th>
-                  <th>SIZE</th>
-                  <th>UPLOADED</th>
+                  <th>VIDEO</th>
+                  <th>ADDED</th>
                   <th>ACTIONS</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((t) => (
+                {rows.slice(0, max).map((t) => (
                   <tr key={t.id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`Choose ${t.title}`}
+                        checked={chosen.has(t.id)}
+                        onChange={(e) => {
+                          const next = new Set(chosen);
+                          if (e.target.checked) next.add(t.id);
+                          else next.delete(t.id);
+                          setChosen(next);
+                        }}
+                      />
+                    </td>
                     <td>
                       <button className="fm-title-cell" onClick={() => edit(t)}>
                         <span className="fm-mini-poster">
-                          {t.poster_url ? <img src={t.poster_url} alt="" /> : <Film size={18} />}
+                          {t.poster_url ? (
+                            <img
+                              src={t.poster_url}
+                              alt=""
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <Film size={18} />
+                          )}
                         </span>
                         <span>
                           <strong>{t.title}</strong>
@@ -395,6 +599,10 @@ function Movies({
                     <td>
                       {t.video_uid ? (
                         size(t.file_bytes)
+                      ) : t.episodes ? (
+                        `${num(t.episodes)} episodes`
+                      ) : t.video_url ? (
+                        "Link"
                       ) : (
                         <span className="fm-muted">No video</span>
                       )}
@@ -402,7 +610,7 @@ function Movies({
                     <td>{date(t.created_at)}</td>
                     <td>
                       <div className="fm-actions">
-                        {!!t.video_uid && (
+                        {!!(t.video_uid || t.video_url) && (
                           <>
                             <button
                               aria-label={`Play ${t.title}`}
@@ -447,16 +655,23 @@ function Movies({
                 ))}
               </tbody>
             </table>
+            {rows.length > max && (
+              <div className="fs-pager" style={{ paddingBottom: 18 }}>
+                <button className="fm-secondary" onClick={() => setMax(max + 200)}>
+                  Show more ({num(rows.length - max)} left)
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <Empty
-            title={titles.length ? "No movies match" : "No uploads yet"}
+            title={titles.length ? "No movies match" : "Nothing added yet"}
             description={
-              titles.length ? "Try another search." : "Upload the first movie from your computer."
+              titles.length ? "Try another search." : "Add the first movie by pasting its link."
             }
             action={
               <button className="fm-primary" onClick={add}>
-                <Plus size={16} /> Upload a movie
+                <Plus size={16} /> Add by link
               </button>
             }
           />
@@ -466,8 +681,132 @@ function Movies({
   );
 }
 
+function KeyBox({
+  d,
+  owner,
+  busy,
+  act,
+}: {
+  d: ApiList;
+  owner: boolean;
+  busy: boolean;
+  act: (b: Record<string, unknown>, ok: string) => Promise<boolean>;
+}) {
+  const [key, setKey] = useState(""),
+    [player, setPlayer] = useState(""),
+    [open, setOpen] = useState(false),
+    [saving, setSaving] = useState(false),
+    [bad, setBad] = useState("");
+  return (
+    <div className="fs-box" style={{ marginBottom: 18 }}>
+      <h2>{d.own ? "Your Reelplexi is connected" : "Connect your Reelplexi"}</h2>
+      {d.own ? (
+        <p>
+          Key ending in {d.own.end}, added {date(d.own.at)}.{" "}
+          {d.own.player ? "Player key added." : "No player key yet."}
+        </p>
+      ) : (
+        <p>
+          Buy a Reelplexi package, then paste your key here. All movies and series are pulled
+          automatically.
+        </p>
+      )}
+      {!owner ? (
+        <p className="fs-note">Only an owner can add the key.</p>
+      ) : d.own && !open ? (
+        <div className="fs-actions">
+          <button className="fm-secondary" onClick={() => setOpen(true)}>
+            <KeyRound size={16} /> Change key
+          </button>
+          <button
+            className="fm-text-button fm-text-danger"
+            disabled={busy}
+            onClick={() => {
+              if (confirm("Remove your key? API movies are hidden from customers at once."))
+                void act({ action: "disconnect" }, "Key removed");
+            }}
+          >
+            Remove key
+          </button>
+        </div>
+      ) : (
+        <form
+          className="fs-form"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setBad("");
+            setSaving(true);
+            api("/api/studio/api-movies", {
+              action: "connect",
+              key: key.trim(),
+              player: player.trim(),
+            })
+              .then(async () => {
+                setKey("");
+                setPlayer("");
+                setOpen(false);
+                await act({ action: "start" }, "Connected. Movies are being pulled now.");
+              })
+              .catch((x) => setBad(err(x)))
+              .finally(() => setSaving(false));
+          }}
+        >
+          <div>
+            <p className="fs-note">
+              1. In Reelplexi, set this as the allowed website for each key:
+            </p>
+            <code className="fs-code">{d.site}</code>
+          </div>
+          <Field label="2. API key">
+            <input
+              type="password"
+              autoComplete="off"
+              required
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="3. Player key"
+            hint="A second key, only for playing. It must be different from the API key"
+          >
+            <input
+              type="password"
+              autoComplete="off"
+              value={player}
+              onChange={(e) => setPlayer(e.target.value)}
+            />
+          </Field>
+          {bad && (
+            <p className="fs-error" role="alert">
+              {bad}
+            </p>
+          )}
+          <div className="fs-actions">
+            <button className="fm-primary" disabled={saving || busy || !key.trim() || !d.canSave}>
+              {saving ? "Checking the key…" : "Connect and pull everything"}
+            </button>
+            {open && (
+              <button type="button" className="fm-secondary" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <p className="fs-note">
+            The key is stored locked. After saving, nobody can read it here again.
+          </p>
+        </form>
+      )}
+    </div>
+  );
+}
 type ApiList = {
   connected: boolean;
+  own: { at: number; by: string; end: string; player: boolean } | null;
+  canSave: boolean;
+  site: string;
+  old: "copies" | "all" | "none";
   shown: boolean;
   sync: Sync;
   seriesSync: Sync;
@@ -541,8 +880,10 @@ function ApiMovies({
       if (ok) notify(ok);
       await load();
       await refresh();
+      return true;
     } catch (e) {
       notify(err(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -568,22 +909,11 @@ function ApiMovies({
         text="Movies and series that come from Reelplexi. They are kept apart from uploaded movies."
       />
       {pick && <ApiPlayer m={pick} close={() => setPick(null)} />}
-      <div className="fs-box" style={{ marginBottom: 16 }}>
-        <h2>Fast Movies playback test</h2>
-        <p className="fs-note">One original MP4 served by Fast Movies. Tests the same Fresh TV direct player without Reelplexi.</p>
-        <div className="fs-actions">
-          <button className="fm-primary" onClick={() => setPick({ kind: "fast-movies-test", id: "original-sample", title: "Fast Movies test clip", note: "Original MP4 · 6 seconds" })}><Play size={16} /> Play test video</button>
-        </div>
-      </div>
+      <KeyBox d={d} owner={me.role === "owner"} busy={busy} act={act} />
       <div className="fs-two">
         <div className="fs-box">
-          <h2>{d.connected ? "Reelplexi is connected" : "Reelplexi is not connected yet"}</h2>
-          {!d.connected && (
-            <p>
-              Add the API key as a Cloudflare secret named CATALOG_API_KEY. The key is never shown
-              here.
-            </p>
-          )}
+          <h2>{d.connected ? "Pulling movies" : "Nothing is being pulled yet"}</h2>
+          {!d.connected && <p>It starts by itself as soon as the Reelplexi key is saved.</p>}
           {d.connected && (
             <>
               {parts.map(({ name, s }) => (
@@ -651,23 +981,71 @@ function ApiMovies({
           <h2>Show to customers</h2>
           <p>
             {d.shown
-              ? "API movies and series are on the website. A title he already has from the same VJ is not shown twice."
-              : "API movies and series are hidden. Only admins see them here."}
+              ? "On. API movies and series are on the website and lead every list."
+              : "Off. Only admins see API movies and series, here in the Studio."}
           </p>
-          {me.role === "owner" && (
-            <button
-              className={d.shown ? "fm-secondary" : "fm-primary"}
-              disabled={busy || !d.connected}
-              onClick={() =>
-                void act(
-                  { action: "public", on: !d.shown },
-                  d.shown ? "API movies are hidden" : "API movies are shown",
-                )
-              }
-            >
-              {d.shown ? "Hide from customers" : "Show to customers"}
-            </button>
+          {me.role === "owner" ? (
+            <>
+              <button
+                className={d.shown ? "fm-secondary" : "fm-primary"}
+                disabled={busy || (!d.shown && (!d.own || !done))}
+                onClick={() =>
+                  void act(
+                    { action: "public", on: !d.shown },
+                    d.shown ? "API movies are hidden" : "API movies are on the website",
+                  )
+                }
+              >
+                {d.shown ? "Switch off" : "Switch on"}
+              </button>
+              {!d.shown && (!d.own || !done) && (
+                <p className="fs-note" style={{ marginTop: 10 }}>
+                  {d.own
+                    ? "Opens when all movies and series are pulled."
+                    : "Opens after your own Reelplexi key is added and everything is pulled."}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="fs-note">Only an owner can switch this.</p>
           )}
+        </div>
+        <div className="fs-box">
+          <h2>When API movies are on, old movies…</h2>
+          <div className="fs-choice">
+            {(
+              [
+                [
+                  "copies",
+                  "Make way for the API",
+                  "API movies come first. An old copy of the same movie and VJ steps out; all other old movies follow behind.",
+                ],
+                ["all", "Leave completely", "Customers see only API movies and movies added here."],
+                [
+                  "none",
+                  "All stay",
+                  "Every old movie stays. The API adds only movies the website does not have.",
+                ],
+              ] as const
+            ).map(([id, name, text]) => (
+              <label key={id}>
+                <input
+                  type="radio"
+                  name="old"
+                  checked={d.old === id}
+                  disabled={busy || me.role !== "owner"}
+                  onChange={() => void act({ action: "old", mode: id }, "Saved")}
+                />
+                <span>
+                  <b>{name}</b>
+                  <small>{text}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="fs-note">
+            Nothing is erased. Switch the API off and every old movie is back.
+          </p>
         </div>
       </div>
       <section className="fm-panel" style={{ padding: 20 }}>
@@ -715,7 +1093,7 @@ function ApiMovies({
                   )}
                   <b>{m.title}</b>
                   <small>
-                    {[m.year, m.vj, m.on_site ? "Already on his site" : ""]
+                    {[m.year, m.vj, m.on_site ? "Also in the old list" : ""]
                       .filter(Boolean)
                       .join(" · ")}
                   </small>
@@ -793,134 +1171,6 @@ function ApiMovies({
   );
 }
 
-function ExistingPage({
-  rows,
-  error,
-  reload,
-}: {
-  rows: Existing[] | null;
-  error: string;
-  reload: () => void;
-}) {
-  const [q, setQ] = useState(""),
-    [k, setK] = useState("all"),
-    [page, setPage] = useState(1);
-  const list = useMemo(
-      () =>
-        (rows || []).filter(
-          (r) =>
-            (k === "all" || (k === "nocover" ? !r.cover : r.kind === k)) &&
-            `${r.title} ${r.vj}`.toLowerCase().includes(q.toLowerCase()),
-        ),
-      [rows, q, k],
-    ),
-    show = list.slice((page - 1) * 50, page * 50);
-  return (
-    <>
-      <Heading
-        title="Already on website"
-        text="The movies and series his website has today. View only: the Studio cannot change or remove them."
-      />
-      <section className="fm-panel">
-        <div className="fm-controls">
-          <div className="fm-search-input">
-            <Search size={18} />
-            <input
-              aria-label="Search website movies"
-              value={q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search title or VJ"
-            />
-          </div>
-          <div className="fm-filter">
-            <select
-              aria-label="Type"
-              value={k}
-              onChange={(e) => {
-                setK(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="all">All</option>
-              <option value="Movie">Luganda movies</option>
-              <option value="Non-translated">Non-translated</option>
-              <option value="Series">Series</option>
-              <option value="nocover">Missing cover</option>
-            </select>
-          </div>
-        </div>
-        {error ? (
-          <Empty
-            title="Could not read the list"
-            description={error}
-            action={
-              <button className="fm-secondary" onClick={reload}>
-                Try again
-              </button>
-            }
-          />
-        ) : !rows ? (
-          <div className="fm-loading">Reading his movie list…</div>
-        ) : show.length ? (
-          <>
-            <div className="fm-table-scroll">
-              <table className="fm-table">
-                <thead>
-                  <tr>
-                    <th>TITLE</th>
-                    <th>TYPE</th>
-                    <th>VJ</th>
-                    <th>YEAR</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {show.map((r, i) => (
-                    <tr key={i}>
-                      <td>
-                        <strong>{r.title}</strong>
-                      </td>
-                      <td>
-                        {r.kind}
-                        {r.episodes ? ` · ${num(r.episodes)} episodes` : ""}
-                      </td>
-                      <td>{r.vj || <span className="fm-muted">None</span>}</td>
-                      <td>{r.year || ""}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="fs-pager" style={{ paddingBottom: 18 }}>
-              <button
-                className="fm-secondary"
-                disabled={page < 2}
-                onClick={() => setPage(page - 1)}
-              >
-                Back
-              </button>
-              <span>
-                {num(list.length)} titles · page {page} of {num(Math.ceil(list.length / 50))}
-              </span>
-              <button
-                className="fm-secondary"
-                disabled={page * 50 >= list.length}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </button>
-            </div>
-          </>
-        ) : (
-          <Empty title="No titles match" description="Try another search." />
-        )}
-      </section>
-    </>
-  );
-}
-
 function Vjs({
   vjs,
   refresh,
@@ -975,7 +1225,7 @@ function Vjs({
               <div>
                 <b>{v.name}</b>
                 <small>
-                  {num(v.movies)} uploaded here{v.status === "inactive" ? " · switched off" : ""}
+                  {num(v.movies)} added here{v.status === "inactive" ? " · switched off" : ""}
                 </small>
               </div>
               <button
@@ -1247,7 +1497,9 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
     [toast, setToast] = useState(""),
     [form, setForm] = useState<Form>(blank),
     [rows, setRows] = useState<Existing[] | null>(null),
-    [rowsErr, setRowsErr] = useState("");
+    [rowsErr, setRowsErr] = useState(""),
+    [linkEdit, setLinkEdit] = useState<Title | null>(null),
+    [seek, setSeek] = useState("");
   const notify = useCallback((m: string) => {
     setToast(m);
   }, []);
@@ -1292,16 +1544,28 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
   const up = useUploader(notify, refresh);
   const go = (t: Tab) => {
       if (t === "upload") setForm(blank());
+      setLinkEdit(null);
+      setSeek("");
       setTab(t);
       setMenu(false);
       scrollTo(0, 0);
     },
     edit = (t: Title) => {
-      setForm(toForm(t));
-      setTab("upload");
+      const byLink = !t.video_uid && !!(t.video_url || t.episodes);
+      if (byLink) setLinkEdit(t);
+      else setForm(toForm(t));
+      setTab(byLink ? "links" : "upload");
       setMenu(false);
       scrollTo(0, 0);
     };
+  // From a failed play to the place where that title is fixed.
+  const find = (name: string) => {
+    const clean = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, ""),
+      mine = titles.find((t) => clean(t.title) === clean(name));
+    if (mine) return edit(mine);
+    go("existing");
+    setSeek(name.replace(/\s*[·(|].*$/, "").trim());
+  };
   const page = PAGES.find((p) => p.id === tab)!;
   return (
     <div className="fm-studio">
@@ -1379,7 +1643,7 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
             !fail && <div className="fm-loading">Opening the Studio…</div>
           ) : (
             <>
-              {tab === "home" && <Home o={o} go={go} />}
+              {tab === "home" && <Home o={o} go={go} find={find} />}
               {tab === "traffic" && <TrafficPage />}
               {tab === "movies" && (
                 <Movies
@@ -1387,9 +1651,20 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
                   edit={edit}
                   refresh={refresh}
                   notify={notify}
-                  add={() => go("upload")}
+                  add={() => go("links")}
                 />
               )}
+              {tab === "links" && (
+                <LinksPage
+                  edit={linkEdit}
+                  vjs={vjs}
+                  refresh={refresh}
+                  notify={notify}
+                  back={() => go("movies")}
+                />
+              )}
+              {tab === "front" && <FrontPage notify={notify} />}
+              {tab === "history" && <HistoryPage words={ACTIONS} notify={notify} />}
               {tab === "upload" && (
                 <UploadPage
                   initial={form}
@@ -1408,7 +1683,14 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
               )}
               {tab === "api" && <ApiMovies me={me} notify={notify} refresh={refresh} />}
               {tab === "existing" && (
-                <ExistingPage rows={rows} error={rowsErr} reload={() => void readExisting()} />
+                <ExistingPage
+                  key={seek}
+                  search={seek}
+                  rows={rows}
+                  error={rowsErr}
+                  reload={() => void readExisting()}
+                  notify={notify}
+                />
               )}
               {tab === "vjs" && <Vjs vjs={vjs} refresh={refresh} notify={notify} />}
               {tab === "team" && <Team me={me} notify={notify} />}
@@ -1422,7 +1704,7 @@ function Studio({ me, out }: { me: Me; out: () => void }) {
           [
             ["home", "Home", LayoutDashboard],
             ["movies", "Movies", Clapperboard],
-            ["upload", "Upload", CloudUpload],
+            ["links", "Add", Plus],
             ["traffic", "Traffic", Activity],
           ] as [Tab, string, typeof Film][]
         ).map(([id, n, I]) => (

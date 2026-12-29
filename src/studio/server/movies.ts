@@ -1,7 +1,7 @@
-/** Movie library and upload, adapted from Fast Movies (api/studio/private-upload, titles, poster, publish). */
+/** Movies added in the Studio: details, covers, uploads and publishing. */
 import type { Env } from "./env";
 import type { Manager } from "./auth";
-import { audit, bool, fail, int, j, matchKey, now, readJson, slug, str } from "./util";
+import { audit, bool, fail, int, j, matchKey, now, readJson, slug, str, weblink } from "./util";
 
 const PART = 16 * 1024 * 1024,
   BIG_PART = 32 * 1024 * 1024,
@@ -25,7 +25,8 @@ export const GENRES = [
   "Crime",
   "Fantasy",
 ];
-const RATINGS = new Set(["G", "PG", "13+", "16+", "18+"]);
+export const POSTER = /^\/api\/public\/studio\/media\/posters\/[0-9a-f-]{36}\.(jpg|png|webp)$/;
+export const RATINGS = new Set(["G", "PG", "13+", "16+", "18+"]);
 const safeKey = (id: string, key: string) =>
   ID.test(id) && new RegExp(`^videos/${id}/[0-9a-f-]{36}\\.(mp4|webm)$`, "i").test(key);
 const validUploadId = (u: string) =>
@@ -158,7 +159,7 @@ export async function titles(env: Env, r: Request, me: Manager): Promise<Respons
   if (r.method === "GET") {
     const rows = (
       await env.DB.prepare(
-        "SELECT t.*, v.name AS vj_name FROM titles t LEFT JOIN vjs v ON v.id=t.vj_id ORDER BY t.created_at DESC LIMIT 2000",
+        "SELECT t.*, v.name AS vj_name,(SELECT COUNT(*) FROM title_episodes e WHERE e.title_id=t.id) AS episodes FROM titles t LEFT JOIN vjs v ON v.id=t.vj_id ORDER BY t.created_at DESC LIMIT 5000",
       ).all()
     ).results;
     return j({ titles: rows });
@@ -193,12 +194,8 @@ export async function titles(env: Env, r: Request, me: Manager): Promise<Respons
   const vjId = str(b, "vjId", 60) || null;
   if (vjId && !(await env.DB.prepare("SELECT 1 FROM vjs WHERE id=?").bind(vjId).first()))
     return fail("Select a valid VJ");
-  const poster = str(b, "posterUrl", 300);
-  if (
-    poster &&
-    !/^\/api\/public\/studio\/media\/posters\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(poster)
-  )
-    return fail("Upload the cover again");
+  const poster = str(b, "posterUrl", 900);
+  if (poster && !POSTER.test(poster) && !weblink(poster)) return fail("Upload the cover again");
   const f = [
     name,
     str(b, "kind") === "Series" ? "Series" : "Movie",
@@ -245,9 +242,17 @@ export async function publish(env: Env, r: Request, me: Manager): Promise<Respon
   const b = await readJson(r),
     id = str(b, "id", 60),
     action = str(b, "action", 20);
-  const t = await env.DB.prepare("SELECT title,video_uid,rights_confirmed FROM titles WHERE id=?")
+  const t = await env.DB.prepare(
+    "SELECT title,video_uid,video_url,rights_confirmed,(SELECT COUNT(*) FROM title_episodes e WHERE e.title_id=titles.id) AS episodes FROM titles WHERE id=?",
+  )
     .bind(id)
-    .first<{ title: string; video_uid: string; rights_confirmed: number }>();
+    .first<{
+      title: string;
+      video_uid: string;
+      video_url: string;
+      rights_confirmed: number;
+      episodes: number;
+    }>();
   if (!t) return fail("Movie not found", 404);
   if (action === "unpublish") {
     await env.DB.prepare(
@@ -261,11 +266,14 @@ export async function publish(env: Env, r: Request, me: Manager): Promise<Respon
   if (action !== "publish") return fail("Invalid publishing action");
   if (!t.rights_confirmed)
     return fail("Tick “I confirm distribution rights” before publishing", 409);
-  const key = t.video_uid.slice(3);
-  if (!t.video_uid.startsWith("r2:") || !safeKey(id, key))
-    return fail("Upload the video before publishing", 409);
-  const o = await env.BUCKET.head(key);
-  if (!o?.size) return fail("The video upload is incomplete", 409);
+  if (t.video_uid) {
+    const key = t.video_uid.slice(3);
+    if (!t.video_uid.startsWith("r2:") || !safeKey(id, key))
+      return fail("Upload the video before publishing", 409);
+    const o = await env.BUCKET.head(key);
+    if (!o?.size) return fail("The video upload is incomplete", 409);
+  } else if (!t.video_url && !t.episodes)
+    return fail("Upload a video or add its link before publishing", 409);
   await env.DB.prepare(
     "UPDATE titles SET status='published',published_at=?,updated_at=? WHERE id=?",
   )

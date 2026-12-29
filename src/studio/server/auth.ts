@@ -1,4 +1,4 @@
-/** Studio accounts, adapted from Fast Movies lib/managers.ts. One difference on purpose: no email is hard-coded
+/** Studio accounts. No email is hard-coded
  * as a permanent owner, so any owner (the client) can remove any other admin completely. */
 import type { Env } from "./env";
 import { audit, crossSite, fail, j, now, readJson, sha, str, withinLimit } from "./util";

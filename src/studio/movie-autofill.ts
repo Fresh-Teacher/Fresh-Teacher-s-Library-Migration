@@ -104,7 +104,7 @@ function matchVj(normalized: string, roster: KnownVj[]) {
   return undefined;
 }
 
-function fromFilename(filename: string, roster: KnownVj[]) {
+export function fromFilename(filename: string, roster: KnownVj[]) {
   const base = filename.replace(/\.(mp4|m4v|mov|webm)$/i, "");
   let normalized = normalize(base);
   const vj = matchVj(normalized, roster);

@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
 import { api, ApiError } from "./api";
-import { buildPlaybackReport, probeStreamHeaders, probeVideoRange, type StreamDiagnostic } from "./playback-report";
+import {
+  buildPlaybackReport,
+  probeStreamHeaders,
+  probeVideoRange,
+  type StreamDiagnostic,
+} from "./playback-report";
 
 export type Pick = { title: string; note: string } & (
-  { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string } | { kind: "fast-movies-test"; id: "original-sample" }
+  | { kind: "movies" | "series"; id: string }
+  | { kind: "upload"; id: string; file: string }
+  | { kind: "link"; id: string }
 );
 type Link = { url: string; hls: boolean; diagnostic?: StreamDiagnostic };
 type Episode = { season: number; episode: number; title: string };
@@ -25,15 +32,15 @@ const save = (url: string, name = "") => {
 };
 /** Starts a download and says so. Used by the button on each title. */
 export async function startDownload(m: Pick) {
-  if (m.kind === "fast-movies-test") return;
-  if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
+  if (m.kind === "link") save(m.id, `${m.title}.mp4`);
+  else if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
   else save((await link("download", `movie/${m.id}`)).url, `${m.title}.mp4`);
 }
 
 /** The Studio's own player for checking a title. It works even while API titles are hidden from customers. */
 export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null),
-    probeGeneration=useRef(0),
+    probeGeneration = useRef(0),
     [list, setList] = useState<Episode[] | null>(null),
     [at, setAt] = useState<Episode | null>(null),
     [src, setSrc] = useState<Link | null>(null),
@@ -46,9 +53,11 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [saving, setSaving] = useState(""),
     [mediaCode, setMediaCode] = useState(0),
     [mediaHint, setMediaHint] = useState(""),
-    [apiStatus,setApiStatus] = useState<number|null>(null),
-    [copied,setCopied] = useState(""),
-    [probe,setProbe]=useState(""),[rangeProbe,setRangeProbe]=useState(""),[probeBusy,setProbeBusy]=useState(false);
+    [apiStatus, setApiStatus] = useState<number | null>(null),
+    [copied, setCopied] = useState(""),
+    [probe, setProbe] = useState(""),
+    [rangeProbe, setRangeProbe] = useState(""),
+    [probeBusy, setProbeBusy] = useState(false);
   const say = (text: string, failed = false) => {
     setState(text);
     setBad(failed);
@@ -73,18 +82,26 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         else say("Reelplexi has no episodes for this series yet.", true);
       })
       .catch((e) => live && say(err(e), true));
-    return () => { live = false; };
+    return () => {
+      live = false;
+    };
   }, [m.kind, m.id]);
   useEffect(() => {
     let live = true;
     setSrc(null);
-    setMediaCode(0);setMediaHint("");setApiStatus(null);setCopied("");
-    probeGeneration.current++;setProbe("");setRangeProbe("");setProbeBusy(false);
+    setMediaCode(0);
+    setMediaHint("");
+    setApiStatus(null);
+    setCopied("");
+    probeGeneration.current++;
+    setProbe("");
+    setRangeProbe("");
+    setProbeBusy(false);
     setHosted("");
     setSaving("");
-    if (m.kind === "fast-movies-test") {
-      say("Loading Fast Movies’ original test video…");
-      setSrc({ url: "https://fastmovies.app/api/v1/player/partner-sample", hls: false, diagnostic: { recordId: m.id, providerOrigin: "https://fastmovies.app", format: "MP4" } });
+    if (m.kind === "link") {
+      say("Opening the link…");
+      setSrc({ url: m.id, hls: /\.m3u8(?:[?#]|$)/i.test(m.id) });
       return;
     }
     if (m.kind === "upload") {
@@ -108,13 +125,14 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       }
       const l = await link("stream", path);
       if (!live) return;
-      if (!/^https:\/\//i.test(l.url)) throw new Error("Provider returned an invalid video address.");
+      if (!/^https:\/\//i.test(l.url))
+        throw new Error("Provider returned an invalid video address.");
       say("Direct video link received. Loading…");
       setApiStatus(200);
       setSrc(l);
     })().catch((e) => {
       if (!live) return;
-      if(e instanceof ApiError)setApiStatus(e.status);
+      if (e instanceof ApiError) setApiStatus(e.status);
       if (mode === "direct") setDirectFailure(err(e));
       say(err(e), true);
     });
@@ -123,7 +141,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     };
   }, [m.kind, m.id, path, mode, retry]);
   const failedDirect = (message: string) => {
-    if (m.kind !== "upload") setDirectFailure(message);
+    if (path) setDirectFailure(message);
     say(message, true);
   };
   // Never switch playback methods after a failure: this is an explicit comparison.
@@ -138,25 +156,35 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     if (!v || !src) return;
     let stop = () => {},
       gone = false;
-    // Match Fast Movies: for provider streams load metadata only, then let the viewer press Play.
+    // For provider streams only the video information is loaded first; the viewer then presses Play.
     // Existing local upload previews keep their previous autoplay behavior.
-    const playUpload = () => { if(m.kind==="upload") void v.play().catch(() => undefined); };
-    if ((src.hls || /\.m3u8(?:[?#]|$)/i.test(src.url)) && !v.canPlayType("application/vnd.apple.mpegurl")) {
-      void import("hls.js").then(({ default: Hls }) => {
-        if (gone) return;
-        if (!Hls.isSupported()) {
-          failedDirect("This browser does not support HLS video.");
-          return;
-        }
-        const h = new Hls({ enableWorker: true });
-        stop = () => h.destroy();
-        h.on(Hls.Events.ERROR, (_, d) => {
-          if (!gone && d.fatal) failedDirect("HLS playback failed (" + d.type + (d.details ? ": " + d.details : "") + ").");
-        });
-        h.loadSource(src.url);
-        h.attachMedia(v);
-        if(m.kind==="upload") h.on(Hls.Events.MANIFEST_PARSED, playUpload);
-      }).catch(() => !gone && failedDirect("Could not load the HLS player."));
+    const playUpload = () => {
+      if (m.kind === "upload") void v.play().catch(() => undefined);
+    };
+    if (
+      (src.hls || /\.m3u8(?:[?#]|$)/i.test(src.url)) &&
+      !v.canPlayType("application/vnd.apple.mpegurl")
+    ) {
+      void import("hls.js")
+        .then(({ default: Hls }) => {
+          if (gone) return;
+          if (!Hls.isSupported()) {
+            failedDirect("This browser does not support HLS video.");
+            return;
+          }
+          const h = new Hls({ enableWorker: true });
+          stop = () => h.destroy();
+          h.on(Hls.Events.ERROR, (_, d) => {
+            if (!gone && d.fatal)
+              failedDirect(
+                "HLS playback failed (" + d.type + (d.details ? ": " + d.details : "") + ").",
+              );
+          });
+          h.loadSource(src.url);
+          h.attachMedia(v);
+          if (m.kind === "upload") h.on(Hls.Events.MANIFEST_PARSED, playUpload);
+        })
+        .catch(() => !gone && failedDirect("Could not load the HLS player."));
     } else {
       v.src = src.url;
       v.load();
@@ -168,17 +196,16 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       v.removeAttribute("src");
       v.load();
     };
-  }, [src,m.kind]);
+  }, [src, m.kind]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && close();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [close]);
   const download = async () => {
-    if (m.kind === "fast-movies-test") return;
     setSaving("Getting the download link…");
     try {
-      if (m.kind === "upload") await startDownload(m);
+      if (m.kind === "upload" || m.kind === "link") await startDownload(m);
       else
         save(
           (await link("download", path)).url,
@@ -190,10 +217,63 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     }
   };
   const seasons = [...new Set((list || []).map((e) => e.season))];
-  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus,probe,rangeProbe,startup:"metadata first; manual Play"});
-  async function checkHeaders(){if(!src?.url||m.kind==="upload")return;const attempt=++probeGeneration.current;setProbeBusy(true);setProbe("");const result=await probeStreamHeaders(src.url);if(attempt===probeGeneration.current){setProbe(result);setProbeBusy(false)}}
-  async function checkRange(){if(!src?.url||m.kind==="upload")return;const attempt=++probeGeneration.current;setProbeBusy(true);setRangeProbe("");const result=await probeVideoRange(src.url);if(attempt===probeGeneration.current){setRangeProbe(result);setProbeBusy(false)}}
-  async function copyReport(){try{await navigator.clipboard.writeText(report);setCopied("Report copied")}catch{setCopied("Copy the report text below")}}
+  const report = buildPlaybackReport({
+    app: "Fresh TV",
+    mode: mode === "direct" ? "Direct" : "Provider embedded",
+    url: src?.url,
+    hls: src?.hls,
+    recordId: path.replace(/^movie\//, ""),
+    diagnostic: src?.diagnostic,
+    result:
+      bad || mediaCode
+        ? "Failed"
+        : state === "Direct video is playing."
+          ? "Playing"
+          : hosted
+            ? "Embedded frame loaded; playback unverified"
+            : state.startsWith("Direct player ready")
+              ? "Ready"
+              : src
+                ? "Loading"
+                : "Requesting",
+    mediaCode,
+    mediaHint,
+    pageOrigin: typeof window === "undefined" ? "" : window.location.origin,
+    apiStatus,
+    probe,
+    rangeProbe,
+    startup: "metadata first; manual Play",
+  });
+  async function checkHeaders() {
+    if (!src?.url || m.kind === "upload") return;
+    const attempt = ++probeGeneration.current;
+    setProbeBusy(true);
+    setProbe("");
+    const result = await probeStreamHeaders(src.url);
+    if (attempt === probeGeneration.current) {
+      setProbe(result);
+      setProbeBusy(false);
+    }
+  }
+  async function checkRange() {
+    if (!src?.url || m.kind === "upload") return;
+    const attempt = ++probeGeneration.current;
+    setProbeBusy(true);
+    setRangeProbe("");
+    const result = await probeVideoRange(src.url);
+    if (attempt === probeGeneration.current) {
+      setRangeProbe(result);
+      setProbeBusy(false);
+    }
+  }
+  async function copyReport() {
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopied("Report copied");
+    } catch {
+      setCopied("Copy the report text below");
+    }
+  }
   return (
     <div className="fs-modal" role="dialog" aria-modal="true" aria-label={m.title} onClick={close}>
       <div onClick={(e) => e.stopPropagation()}>
@@ -201,7 +281,15 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           <div>
             <h2>{m.title}</h2>
             <small>{m.note}</small>
-            <p className="fs-note" style={{ margin: "4px 0 0" }}>{m.kind === "fast-movies-test" ? "Fast Movies · Fresh TV direct player" : m.kind === "upload" ? "Uploaded video" : mode === "direct" ? "Reelplexi · Fresh TV direct player" : "Reelplexi · Provider embedded player"}</p>
+            <p className="fs-note" style={{ margin: "4px 0 0" }}>
+              {m.kind === "link"
+                ? "Video link"
+                : m.kind === "upload"
+                  ? "Uploaded video"
+                  : mode === "direct"
+                    ? "Reelplexi · Fresh TV direct player"
+                    : "Reelplexi · Provider embedded player"}
+            </p>
           </div>
           <button aria-label="Close player" onClick={close} autoFocus>
             <X size={20} />
@@ -217,28 +305,58 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             referrerPolicy="strict-origin-when-cross-origin"
           />
         )}
-        {src && !hosted && <video
-          ref={video}
-          crossOrigin={m.kind === "fast-movies-test" ? "anonymous" : undefined}
-          controls
-          playsInline
-          preload={m.kind==="upload"?"auto":"metadata"}
-          controlsList="nodownload"
-          onLoadedMetadata={(e) => {
-            if (!src || hosted) return;
-            say(`Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`);
-          }}
-          onWaiting={() => src && !hosted && say("Loading more of the video…")}
-          onPlaying={() => { if (src && !hosted) { setDirectFailure(""); setMediaCode(0);setMediaHint(""); say("Direct video is playing."); } }}
-          onError={() => {
-            if (!src || hosted || mode === "hosted" || !video.current?.error) return;
-            const code = video.current.error.code;
-            setMediaCode(code);setMediaHint(video.current.error.message||"");
-            const reasons: Record<number, string> = { 1: "Playback interrupted", 2: "Video network connection failed", 3: "Video decoding failed", 4: "The returned video format or source is unsupported" };
-            failedDirect((reasons[code] || "Direct video failed") + " (media code " + code + ").");
-          }}
-        />}
-        {!src && !hosted && <div style={{ aspectRatio: "16 / 9", background: "#101419", display: "grid", placeItems: "center", borderRadius: 8 }}><span className="fs-note">{bad ? "No video loaded" : "Waiting for video…"}</span></div>}
+        {src && !hosted && (
+          <video
+            ref={video}
+            controls
+            playsInline
+            preload={m.kind === "upload" ? "auto" : "metadata"}
+            controlsList="nodownload"
+            onLoadedMetadata={(e) => {
+              if (!src || hosted) return;
+              say(
+                `Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`,
+              );
+            }}
+            onWaiting={() => src && !hosted && say("Loading more of the video…")}
+            onPlaying={() => {
+              if (src && !hosted) {
+                setDirectFailure("");
+                setMediaCode(0);
+                setMediaHint("");
+                say("Direct video is playing.");
+              }
+            }}
+            onError={() => {
+              if (!src || hosted || mode === "hosted" || !video.current?.error) return;
+              const code = video.current.error.code;
+              setMediaCode(code);
+              setMediaHint(video.current.error.message || "");
+              const reasons: Record<number, string> = {
+                1: "Playback interrupted",
+                2: "Video network connection failed",
+                3: "Video decoding failed",
+                4: "The returned video format or source is unsupported",
+              };
+              failedDirect(
+                (reasons[code] || "Direct video failed") + " (media code " + code + ").",
+              );
+            }}
+          />
+        )}
+        {!src && !hosted && (
+          <div
+            style={{
+              aspectRatio: "16 / 9",
+              background: "#101419",
+              display: "grid",
+              placeItems: "center",
+              borderRadius: 8,
+            }}
+          >
+            <span className="fs-note">{bad ? "No video loaded" : "Waiting for video…"}</span>
+          </div>
+        )}
         <p className={bad ? "fs-error" : "fs-note"} role="status">
           {!bad && /…$/.test(state) && <LoaderCircle size={15} className="fs-spin" />} {state}
         </p>
@@ -285,10 +403,22 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           </div>
         )}
         <div className="fs-actions">
-          {m.kind !== "upload" && !!path && (
+          {!!path && (
             <>
-              <button className={mode === "direct" ? "fm-primary" : "fm-secondary"} aria-pressed={mode === "direct"} onClick={() => selectMode("direct")}><Play size={16} /> Direct player</button>
-              <button className={mode === "hosted" ? "fm-primary" : "fm-secondary"} aria-pressed={mode === "hosted"} onClick={() => selectMode("hosted")}>Provider player</button>
+              <button
+                className={mode === "direct" ? "fm-primary" : "fm-secondary"}
+                aria-pressed={mode === "direct"}
+                onClick={() => selectMode("direct")}
+              >
+                <Play size={16} /> Direct player
+              </button>
+              <button
+                className={mode === "hosted" ? "fm-primary" : "fm-secondary"}
+                aria-pressed={mode === "hosted"}
+                onClick={() => selectMode("hosted")}
+              >
+                Provider player
+              </button>
             </>
           )}
           <button
@@ -299,19 +429,60 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             Retry selected player
           </button>
           {src && !hosted && (
-            <button className="fm-secondary" onClick={() => void video.current?.play().catch(() => undefined)}>
+            <button
+              className="fm-secondary"
+              onClick={() => void video.current?.play().catch(() => undefined)}
+            >
               <Play size={16} /> Play
             </button>
           )}
-          {m.kind !== "fast-movies-test" && <button
+          <button
             className="fm-primary"
             disabled={m.kind === "series" && !at}
             onClick={() => void download()}
           >
             <Download size={16} /> Download
-          </button>}
+          </button>
         </div>
-        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre>{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkHeaders()}>{probeBusy?"Checking headers…":"Check stream headers"}</button>}{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkRange()}>Check video response</button>} <button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
+        {!!path && (
+          <details style={{ marginTop: 10 }}>
+            <summary style={{ cursor: "pointer" }}>Playback details</summary>
+            <pre
+              className="fs-note"
+              style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 12 }}
+            >
+              {report}
+            </pre>
+            {src && (
+              <button
+                type="button"
+                disabled={probeBusy}
+                className="fm-secondary"
+                onClick={() => void checkHeaders()}
+              >
+                {probeBusy ? "Checking headers…" : "Check stream headers"}
+              </button>
+            )}
+            {src && (
+              <button
+                type="button"
+                disabled={probeBusy}
+                className="fm-secondary"
+                onClick={() => void checkRange()}
+              >
+                Check video response
+              </button>
+            )}{" "}
+            <button type="button" className="fm-secondary" onClick={() => void copyReport()}>
+              Copy playback report
+            </button>
+            {copied && (
+              <p className="fs-note" role="status">
+                {copied}
+              </p>
+            )}
+          </details>
+        )}
         {saving && (
           <p className={/^Download failed/.test(saving) ? "fs-error" : "fs-note"} role="status">
             {saving}

@@ -72,6 +72,9 @@ export type Title = {
   vj_name: string | null;
   poster_url: string;
   video_uid: string;
+  video_url: string;
+  download_url: string;
+  episodes: number;
   source_file: string;
   file_bytes: number;
   status: string;

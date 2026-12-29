@@ -1,9 +1,8 @@
-/** Reelplexi connection, adapted from Fast Movies lib/reelplexi.ts and lib/catalog-sync.ts.
- * Uses the key created for this client (a Cloudflare secret) and always identifies itself as this
- * client's own Studio address, never as another website. The key never leaves the server. */
+/** Reelplexi connection. It always identifies itself as this website's own Studio address, never as another website.
+ * The key never leaves the server. */
 import { catalogKey, playerKey, type Env } from "./env";
 import type { Manager } from "./auth";
-import { requestPlayerGrant } from "./reelplexi-player";
+import { ownKeys, saveKeys, keyedEnv } from "./keys";
 import { parseDirectStream } from "./reelplexi-stream";
 import type { StreamDiagnostic } from "../playback-report";
 import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
@@ -72,7 +71,7 @@ const origin = async (env: Env) => await getSetting(env, "studio_origin");
 async function callWithStatus(env: Env, path: string, requestOrigin?: string): Promise<{body:any;status:number}> {
   const key = catalogKey(env);
   if (!key)
-    throw Object.assign(Error("Reelplexi is not connected yet. Add the API key in Cloudflare."), {
+    throw Object.assign(Error("Reelplexi is not connected yet. An owner adds the key on the API movies page."), {
       status: 503,
     });
   const site = requestOrigin || (await origin(env));
@@ -94,7 +93,7 @@ async function callWithStatus(env: Env, path: string, requestOrigin?: string): P
     throw Object.assign(
       Error(
         (res.status === 401
-          ? "Reelplexi refused the API key. Check the key saved in Cloudflare."
+          ? "Reelplexi refused the API key. Check that the key was copied fully."
           : res.status === 403
             ? `Reelplexi says this key or plan does not allow it. Check that ${site || "the Studio address"} is the allowed website for this key.`
             : res.status === 429
@@ -218,7 +217,7 @@ async function store(env: Env, kind: Kind, raws: Raw[]) {
   );
   return { ids: items.map((i) => i.id), added: new Set(items.map((i) => i.id)).size - before };
 }
-/** One import step: a page of 25 movies, or 10 single movies when the provider's page list breaks (as it did for Fast Movies). */
+/** One import step: a page of 25 movies, or 10 single movies when the provider's page list breaks. */
 export async function syncStep(env: Env, kind: Kind): Promise<Sync> {
   const raw = await getSetting(env, KEY[kind]),
     st = await syncState(env, kind);
@@ -291,17 +290,15 @@ export async function syncStep(env: Env, kind: Kind): Promise<Sync> {
         st.imported > 0 &&
         st.imported <= SIZE;
       if (fault || repeated || (!records.length && pages && st.page <= pages)) {
-        const low =
-          Number(
-            (
-              await env.DB.prepare(
-                // Movies are listed newest first. Series are not in order, so they are walked from the highest number.
-                `SELECT ${kind === "series" ? "MAX" : "MIN"}(CAST(provider_id AS INTEGER)) n FROM ${TABLE[kind]}`,
-              ).first<{ n: number }>()
-            )?.n,
-          ) || 0;
-        if (low < 2) throw fault || Error("Reelplexi returned no movies for this page");
-        next = { ...next, mode: "ids", nextId: low - 1, total };
+        // Movies are listed newest first, so the walk goes on below the lowest number. Series are not in order, and
+        // on a second pull the lowest number is already there: then every number is checked, from the highest.
+        const seen = await env.DB.prepare(
+          `SELECT MIN(CAST(provider_id AS INTEGER)) low,MAX(CAST(provider_id AS INTEGER)) high FROM ${TABLE[kind]}`,
+        ).first<{ low: number; high: number }>();
+        const low = Number(seen?.low) || 0,
+          from = kind === "series" || low < 2 ? Number(seen?.high) || 0 : low;
+        if (from < 2) throw fault || Error("Reelplexi returned no movies for this page");
+        next = { ...next, mode: "ids", nextId: from - 1, total };
       } else
         next = {
           ...next,
@@ -496,21 +493,11 @@ export function hostedPlayer(env: Env, path: string) {
   const key = playerKey(env);
   return key ? `${base(env)}/embed/${path}?key=${encodeURIComponent(key)}&autoplay=1` : "";
 }
-/** Studio grants are freshly signed per playback; the configured key never enters the browser. */
-async function signedPlayer(env: Env, path: string, site?: string) {
-  return requestPlayerGrant({
-    apiBase: base(env),
-    key: catalogKey(env),
-    site: site || (await origin(env)),
-    path,
-  });
-}
-/** Match the Fast Movies fallback: use the configured, distinct domain-restricted player key,
- * otherwise ask Reelplexi for a signed grant. Never expose the catalog key. */
-async function studioPlayer(env: Env, path: string, site?: string) {
-  const player = hostedPlayer(env, path);
-  if (player) return { url: player };
-  return signedPlayer(env, path, site);
+function studioPlayer(env: Env, path: string) {
+  const url = hostedPlayer(env, path);
+  return url
+    ? { url }
+    : { error: "Reelplexi's own player needs a player key. Add it on the API movies page." };
 }
 /** "Test connection": tries every part of Reelplexi the website needs and says which ones work. */
 async function testAll(env: Env) {
@@ -542,7 +529,7 @@ async function testAll(env: Env) {
     return m.title;
   });
   const player = async (path: string) => {
-    const grant = await studioPlayer(env, path);
+    const grant = studioPlayer(env, path);
     if ("error" in grant) throw Error(grant.error);
     return "Provider player address available. Open a title to verify actual playback.";
   };
@@ -590,7 +577,7 @@ export async function adminMedia(env: Env, r: Request): Promise<Response> {
   if (!/^(movie\/[\w-]{1,80}|tv\/[\w-]{1,80}\/\d{1,3}\/\d{1,4})$/.test(path))
     return fail("Not found", 404);
   if (q.get("what") === "player") {
-    const grant = await studioPlayer(env, path, new URL(r.url).origin);
+    const grant = studioPlayer(env, path);
     return "error" in grant
       ? fail(grant.error, 502)
       : j({ player: grant.url }, 200, { "Cache-Control": "no-store" });
@@ -598,6 +585,54 @@ export async function adminMedia(env: Env, r: Request): Promise<Response> {
   // Never reuse a signed provider link during an administrator's retry.
   const link = await mediaLink(env, path, what, new URL(r.url).origin);
   return "error" in link ? fail(link.error, 502) : j(link, 200, { "Cache-Control": "no-store" });
+}
+/** Customers see API titles only with the client's own key and his own switch. */
+export const apiPublic = async (env: Env) =>
+  !!env.OWN_KEY && (await getSetting(env, "api_public")) === "1";
+export type OldMode = "copies" | "all" | "none";
+const OLD: Record<string, string> = {
+  copies: "API first, old copies of the same movie step out",
+  all: "Only API and Studio movies",
+  none: "Old movies stay, API adds only new ones",
+};
+/** What happens to the website's older movies while API movies are shown. */
+export const oldMode = async (env: Env): Promise<OldMode> => {
+  const m = await getSetting(env, "api_old");
+  return m === "all" || m === "none" ? m : "copies";
+};
+async function ownState(env: Env) {
+  const k = await ownKeys(env);
+  return k
+    ? { at: k.at, by: k.by, end: k.main.slice(-4), player: !!k.player }
+    : null;
+}
+/** Tries the new key against Reelplexi first. Only a key that works is saved; then everything is pulled with it. */
+async function connect(env: Env, r: Request, me: Manager, main: string, player: string) {
+  if (!env.STUDIO_SECRET) return fail("This Studio cannot store keys yet.", 503);
+  if (!/^[\w.-]{12,200}$/.test(main)) return fail("Paste the whole Reelplexi key, without spaces.");
+  if (player && !/^[\w.-]{12,200}$/.test(player))
+    return fail("Paste the whole player key, without spaces, or leave it empty.");
+  if (player === main)
+    return fail("The player key must be a second key. The main key would be visible to visitors.");
+  const site = new URL(r.url).origin,
+    next = keyedEnv(env, { main, player });
+  try {
+    await call(next, "/movies?page=1&per_page=1", site);
+  } catch (e) {
+    return fail(`Not saved. ${(e as Error).message}`, 409);
+  }
+  await saveKeys(env, { main, player, at: now(), by: me.email });
+  await setSetting(env, "studio_origin", site);
+  await setSetting(env, "api_public", "0");
+  recent.clear();
+  for (const kind of ["movies", "series"] as const) {
+    const have = await env.DB.prepare(`SELECT COUNT(*) n FROM ${TABLE[kind]}`).first<{
+      n: number;
+    }>();
+    await save(env, kind, { ...blank, status: "running", imported: Number(have?.n) || 0 });
+  }
+  await audit(env, me.email, "connected_api", "setting", "reelplexi");
+  return j({ ok: true });
 }
 export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Response> {
   if (r.method === "GET") {
@@ -616,7 +651,11 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
     ]);
     return j({
       connected: connected(env),
-      shown: (await getSetting(env, "api_public")) === "1",
+      own: await ownState(env),
+      canSave: !!env.STUDIO_SECRET,
+      site: new URL(r.url).origin,
+      shown: await apiPublic(env),
+      old: await oldMode(env),
       sync: await syncState(env),
       seriesSync: await syncState(env, "series"),
       movies: rows!.results,
@@ -635,7 +674,27 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
     return j({ ok: true });
   }
   if (me.role !== "owner") return fail("Only an owner can change the API connection.", 403);
+  if (action === "old") {
+    const mode = str(b, "mode", 10);
+    if (!["copies", "all", "none"].includes(mode)) return fail("Unknown choice");
+    await setSetting(env, "api_old", mode);
+    await audit(env, me.email, "changed_api_order", "setting", "api_old", OLD[mode]);
+    return j({ ok: true });
+  }
+  if (action === "connect") return connect(env, r, me, str(b, "key", 300), str(b, "player", 300));
+  if (action === "disconnect") {
+    await setSetting(env, "api_public", "0");
+    await saveKeys(env, null);
+    await audit(env, me.email, "disconnected_api", "setting", "reelplexi");
+    return j({ ok: true });
+  }
   if (action === "public") {
+    if (b["on"] === true) {
+      if (!env.OWN_KEY) return fail("Add your own Reelplexi key first.", 409);
+      const all = await Promise.all([syncState(env), syncState(env, "series")]);
+      if (all.some((x) => x.status !== "completed"))
+        return fail("Wait until all movies and series are pulled, then switch it on.", 409);
+    }
     await setSetting(env, "api_public", b["on"] === true ? "1" : "0");
     await audit(
       env,
@@ -649,7 +708,7 @@ export async function apiMovies(env: Env, r: Request, me: Manager): Promise<Resp
   // Reelplexi checks the website address of each key: this is always the Studio's own real address.
   await setSetting(env, "studio_origin", new URL(r.url).origin);
   if (!connected(env))
-    return fail("Reelplexi is not connected yet. Add the API key in Cloudflare.", 503);
+    return fail("Reelplexi is not connected yet. An owner adds the key on the API movies page.", 503);
   if (action === "test") return j({ checks: await testAll(env) });
   if (action === "start" || action === "pause") {
     for (const kind of ["movies", "series"] as const) {

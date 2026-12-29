@@ -4534,7 +4534,7 @@
   }
 }
 
-/* Dark charcoal and Fast Movies lime: tier distinction without unrelated blue. */
+/* Dark charcoal and lime: tier distinction without unrelated blue. */
 @media (min-width: 1300px) {
   .fm-tier-editor-tiers {
     grid-template-columns: repeat(3, minmax(0, 1fr));

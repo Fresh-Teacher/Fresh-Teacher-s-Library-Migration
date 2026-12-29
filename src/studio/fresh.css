@@ -436,3 +436,103 @@ details.fs-table summary {
   vertical-align: -2px;
   animation: fm-spin 1s linear infinite;
 }
+
+.fs-season {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--fm-border);
+  border-radius: 12px;
+}
+.fs-season .fs-actions .fm-field input,
+details.fs-table .fs-actions .fm-field input {
+  width: 110px;
+}
+.fs-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 42px;
+}
+.fs-many {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 84px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--fm-border);
+}
+.fs-many input,
+.fs-key {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--fm-border);
+  border-radius: 9px;
+  background: #0f1415;
+  color: var(--fm-ink);
+  font-size: 14px;
+}
+.fs-many small {
+  grid-column: 1 / -1;
+  color: var(--fm-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-many small.fs-error {
+  white-space: normal;
+}
+@media (max-width: 680px) {
+  .fs-many {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .fs-many input:first-child {
+    grid-column: 1 / -1;
+  }
+}
+.fs-choice {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.fs-choice label {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  padding: 12px;
+  border: 1px solid var(--fm-border);
+  border-radius: 11px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.fs-choice label:has(input:checked) {
+  border-color: var(--fm-lime);
+}
+.fs-choice b,
+.fs-choice small {
+  display: block;
+}
+.fs-choice small {
+  color: var(--fm-muted);
+  margin-top: 2px;
+}
+.fs-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 20px;
+  background: #2a2022;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fs-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 18px;
+  border-top: 1px solid var(--fm-border);
+  background: #1d2426;
+  font-size: 13px;
+}

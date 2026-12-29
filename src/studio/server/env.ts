@@ -49,6 +49,10 @@ export interface Env {
   /** The same key under the name it was saved with in the Cloudflare dashboard. */
   "Reelplexi-API-KEY"?: string;
   REELPLEXI_PLAYER_KEY?: string;
+  /** Random text made once for this Worker. It locks the Reelplexi keys saved in the Studio. */
+  STUDIO_SECRET?: string;
+  /** Set when the client's own keys (typed in the Studio) are in use. */
+  OWN_KEY?: boolean;
   "Reelplexi-PLAYER-KEY"?: string;
 }
 /** A second Reelplexi key, only for their hosted player. It is visible in the player's address, so it must never be the main key. */

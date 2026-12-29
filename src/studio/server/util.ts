@@ -23,6 +23,17 @@ export const matchKey = (title: string, year: unknown) =>
     .trim() +
   "|" +
   (Number(year) || "");
+/** A full https address, or nothing. Plain http would be blocked on the secure website. */
+export const weblink = (v: unknown) => {
+  const t = typeof v === "string" ? v.trim() : "";
+  if (!t || t.length > 2000) return "";
+  try {
+    const u = new URL(t);
+    return u.protocol === "https:" && !u.username && !u.password ? t : "";
+  } catch {
+    return "";
+  }
+};
 export type Body = Record<string, unknown>;
 export const str = (o: Body, k: string, max = 500) =>
   String(o[k] ?? "")
