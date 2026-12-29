@@ -45,7 +45,7 @@ describe("Studio independent direct and provider tests", () => {
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
     fireEvent.loadedMetadata(video);
     expect(screen.getByText(/Direct player ready/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"Play",exact:true}));
+    fireEvent.click(screen.getByRole("button",{name:"Play"}));
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
   });
   it("retries only the selected provider method", async () => {

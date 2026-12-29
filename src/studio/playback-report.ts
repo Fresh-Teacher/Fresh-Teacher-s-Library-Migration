@@ -29,7 +29,7 @@ export function sourceDetails(value:unknown,hls:boolean){
   return {delivery:proxy?"Reelplexi signed proxy":isProvider?"Reelplexi-hosted source":"Other CDN / media host",host:u.hostname.slice(0,160),extension:ext,player:hls||ext==="m3u8"?"HLS":"Native video"};
  }catch{return {delivery:"No stream returned",host:"Not reported",extension:"Unknown",player:"None"}}
 }
-export function buildPlaybackReport(input:{app:string;mode:string;url?:string;hls?:boolean;recordId?:string;diagnostic?:StreamDiagnostic;result:string;mediaCode?:number;mediaHint?:string;pageOrigin?:string;apiStatus?:number|null;probe?:string;rangeProbe?:string;startup?:string}){
+export function buildPlaybackReport(input:{app:string;mode:string;url?:string|undefined;hls?:boolean|undefined;recordId?:string|undefined;diagnostic?:StreamDiagnostic|undefined;result:string;mediaCode?:number|undefined;mediaHint?:string|undefined;pageOrigin?:string|undefined;apiStatus?:number|null|undefined;probe?:string|undefined;rangeProbe?:string|undefined;startup?:string|undefined}){
  const d=input.diagnostic||{},s=sourceDetails(input.url,!!input.hls);
  const id=d.recordId||input.recordId||"";
  const field=["stream_url","streamUrl","url","original file field from stream response","Unknown"].includes(d.linkField||"")?d.linkField:"Unknown";
@@ -74,7 +74,7 @@ export async function probeStreamHeaders(address:string):Promise<string>{
 /** A syntactically valid MIME value or a clear missing/invalid indication.
  * Do not copy raw header parameters, URL values, or arbitrary server text. */
 function headerMediaType(headers:Headers){
- const raw=(headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+ const raw=(headers.get("content-type")||"").split(";")[0]!.trim().toLowerCase();
  return !raw?"Absent or not exposed":/^[a-z0-9!#$&^_.+-]{1,40}\/[a-z0-9!#$&^_.+-]{1,72}$/.test(raw)?raw:"Invalid or unrecognized MIME";
 }
 /** Compare the response for an actual byte-range GET with the HEAD check.

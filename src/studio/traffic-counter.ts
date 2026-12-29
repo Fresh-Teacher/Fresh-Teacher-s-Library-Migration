@@ -38,7 +38,10 @@ export function startTrafficCounter() {
     }
   };
   const once = (type: "play" | "fail") => (e: Event) => {
-    if (e.target instanceof HTMLVideoElement) count(type);
+    // YouTube movies report from the player around them, not from a video element.
+    const t = e.target;
+    if (t instanceof HTMLVideoElement || (t instanceof Element && t.matches("[data-media-player]")))
+      count(type);
   };
   // The API's hosted player is another website's page: only its opening can be seen from here.
   document.addEventListener("fresh:hosted-play", () => count("play"));
