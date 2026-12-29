@@ -38,13 +38,11 @@ export function startTrafficCounter() {
     }
   };
   const once = (type: "play" | "fail") => (e: Event) => {
-    // YouTube movies report from the player around them, not from a video element.
-    const t = e.target;
-    if (t instanceof HTMLVideoElement || (t instanceof Element && t.matches("[data-media-player]")))
-      count(type);
+    if (e.target instanceof HTMLVideoElement) count(type);
   };
-  // The API's hosted player is another website's page: only its opening can be seen from here.
+  // The API's hosted player and YouTube are other websites' pages, so the movie player announces them itself.
   document.addEventListener("fresh:hosted-play", () => count("play"));
+  document.addEventListener("fresh:hosted-fail", () => count("fail"));
   // Media events do not bubble, so listen while they travel down (capture).
   document.addEventListener("playing", once("play"), true);
   document.addEventListener("error", once("fail"), true);

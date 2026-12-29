@@ -49,6 +49,8 @@ export default function MoviePlayer(props: MoviePlayerProps) {
 
 export function MoviePlayback({ src, title, youtube = false, onError, onSlowLoadingChange, mini = false, startTime, onTime, overlay }: MoviePlayerProps) {
   const autoPlay = useVideoAutoPlay(src);
+  // The Studio counts YouTube movies; trailers use the same player and are not movie plays.
+  const countYouTube = Boolean(youtubeMovieUrl(src)) && !title.endsWith(" trailer");
   const source = useMemo<PlayerSrc>(() => movieSource(src, youtube), [src, youtube]);
   const time = useRef(0);
   const resumeAt = useRef(startTime);
@@ -72,6 +74,7 @@ export function MoviePlayback({ src, title, youtube = false, onError, onSlowLoad
     setLoading(false);
     if (failed.current) return;
     failed.current = true;
+    if (countYouTube) document.dispatchEvent(new Event("fresh:hosted-fail"));
     errorCallback.current();
   };
   useEffect(() => {
@@ -111,7 +114,7 @@ export function MoviePlayback({ src, title, youtube = false, onError, onSlowLoad
       load="eager"
       preload="metadata"
       posterLoad="custom"
-      onPlaying={() => { clearReadinessTimer(); setStarted(true); setLoading(false); }}
+      onPlaying={() => { if (countYouTube) document.dispatchEvent(new Event("fresh:hosted-play")); clearReadinessTimer(); setStarted(true); setLoading(false); }}
       onWaiting={() => setLoading(true)}
       onAutoPlayFail={() => {
         const instance = player.current;
