@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
 import { api, ApiError } from "./api";
-import { buildPlaybackReport, type StreamDiagnostic } from "./playback-report";
+import { buildPlaybackReport, probeStreamHeaders, type StreamDiagnostic } from "./playback-report";
 
 export type Pick = { title: string; note: string } & (
   { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
@@ -32,6 +32,7 @@ export async function startDownload(m: Pick) {
 /** The Studio's own player for checking a title. It works even while API titles are hidden from customers. */
 export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
   const video = useRef<HTMLVideoElement>(null),
+    probeGeneration=useRef(0),
     [list, setList] = useState<Episode[] | null>(null),
     [at, setAt] = useState<Episode | null>(null),
     [src, setSrc] = useState<Link | null>(null),
@@ -45,7 +46,8 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [mediaCode, setMediaCode] = useState(0),
     [mediaHint, setMediaHint] = useState(""),
     [apiStatus,setApiStatus] = useState<number|null>(null),
-    [copied,setCopied] = useState("");
+    [copied,setCopied] = useState(""),
+    [probe,setProbe]=useState(""),[probeBusy,setProbeBusy]=useState(false);
   const say = (text: string, failed = false) => {
     setState(text);
     setBad(failed);
@@ -76,6 +78,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     let live = true;
     setSrc(null);
     setMediaCode(0);setMediaHint("");setApiStatus(null);setCopied("");
+    probeGeneration.current++;setProbe("");setProbeBusy(false);
     setHosted("");
     setSaving("");
     if (m.kind === "upload") {
@@ -129,7 +132,9 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     if (!v || !src) return;
     let stop = () => {},
       gone = false;
-    const play = () => void v.play().catch(() => undefined);
+    // Match Fast Movies: for provider streams load metadata only, then let the viewer press Play.
+    // Existing local upload previews keep their previous autoplay behavior.
+    const playUpload = () => { if(m.kind==="upload") void v.play().catch(() => undefined); };
     if ((src.hls || /\.m3u8(?:[?#]|$)/i.test(src.url)) && !v.canPlayType("application/vnd.apple.mpegurl")) {
       void import("hls.js").then(({ default: Hls }) => {
         if (gone) return;
@@ -142,27 +147,22 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         h.on(Hls.Events.ERROR, (_, d) => {
           if (!gone && d.fatal) failedDirect("HLS playback failed (" + d.type + (d.details ? ": " + d.details : "") + ").");
         });
-        h.on(Hls.Events.MEDIA_ATTACHED, () => h.loadSource(src.url));
-        h.on(Hls.Events.MANIFEST_PARSED, play);
+        h.loadSource(src.url);
         h.attachMedia(v);
+        if(m.kind==="upload") h.on(Hls.Events.MANIFEST_PARSED, playUpload);
       }).catch(() => !gone && failedDirect("Could not load the HLS player."));
     } else {
       v.src = src.url;
       v.load();
-      play();
+      playUpload();
     }
-    // Report a stalled direct stream without silently changing playback methods.
-    const startup = window.setTimeout(() => {
-      if (!gone && v.readyState < 2) failedDirect("Direct video did not become ready within 25 seconds.");
-    }, 25_000);
     return () => {
       gone = true;
-      window.clearTimeout(startup);
       stop();
       v.removeAttribute("src");
       v.load();
     };
-  }, [src]);
+  }, [src,m.kind]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && close();
     addEventListener("keydown", key);
@@ -183,7 +183,8 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     }
   };
   const seasons = [...new Set((list || []).map((e) => e.season))];
-  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus});
+  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus,probe,startup:"metadata first; manual Play"});
+  async function checkHeaders(){if(!src?.url||m.kind==="upload")return;const attempt=++probeGeneration.current;setProbeBusy(true);setProbe("");const result=await probeStreamHeaders(src.url);if(attempt===probeGeneration.current){setProbe(result);setProbeBusy(false)}}
   async function copyReport(){try{await navigator.clipboard.writeText(report);setCopied("Report copied")}catch{setCopied("Copy the report text below")}}
   return (
     <div className="fs-modal" role="dialog" aria-modal="true" aria-label={m.title} onClick={close}>
@@ -212,8 +213,9 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           ref={video}
           controls
           playsInline
-          preload="auto"
-          onCanPlay={(e) => {
+          preload={m.kind==="upload"?"auto":"metadata"}
+          controlsList="nodownload"
+          onLoadedMetadata={(e) => {
             if (!src || hosted) return;
             say(`Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`);
           }}
@@ -300,7 +302,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             <Download size={16} /> Download
           </button>
         </div>
-        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre><button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
+        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre>{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkHeaders()}>{probeBusy?"Checking headers…":"Check stream headers"}</button>} <button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
         {saving && (
           <p className={/^Download failed/.test(saving) ? "fs-error" : "fs-note"} role="status">
             {saving}

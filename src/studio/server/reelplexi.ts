@@ -69,7 +69,7 @@ export function normalize(m: Raw) {
   };
 }
 const origin = async (env: Env) => await getSetting(env, "studio_origin");
-async function call(env: Env, path: string, requestOrigin?: string): Promise<any> {
+async function callWithStatus(env: Env, path: string, requestOrigin?: string): Promise<{body:any;status:number}> {
   const key = catalogKey(env);
   if (!key)
     throw Object.assign(Error("Reelplexi is not connected yet. Add the API key in Cloudflare."), {
@@ -106,7 +106,10 @@ async function call(env: Env, path: string, requestOrigin?: string): Promise<any
       { status: res.status },
     );
   }
-  return body;
+  return {body,status:res.status};
+}
+async function call(env: Env, path: string, requestOrigin?: string): Promise<any> {
+ return (await callWithStatus(env,path,requestOrigin)).body;
 }
 
 export type Sync = {
@@ -383,10 +386,10 @@ export async function details(env: Env, kind: Kind, id: string) {
 }
 async function mediaLink(env: Env, path: string, what: "stream" | "download", requestOrigin?: string): Promise<Link> {
   try {
-    const body = await call(env, `/${what}/${path}`, requestOrigin);
+    const {body,status} = await callWithStatus(env, `/${what}/${path}`, requestOrigin);
     if (what === "stream") {
       const link = parseDirectStream(body, catalogKey(env), !!requestOrigin);
-      if (requestOrigin && "url" in link) return { ...link, diagnostic: { ...link.diagnostic, recordId: path.replace(/^movie\//,""), providerOrigin: requestOrigin, providerStatus: "accepted" } };
+      if (requestOrigin && "url" in link) return { ...link, diagnostic: { ...link.diagnostic, recordId: path.replace(/^movie\//,""), providerOrigin: requestOrigin, providerStatus: status, keyEnvironment: catalogKey(env).startsWith("sk_live_")?"live":catalogKey(env).startsWith("sk_sandbox_")?"sandbox":"unknown" } };
       return link;
     }
     const b = one(body), url = s(b?.download_url || b?.downloadUrl || b?.url);

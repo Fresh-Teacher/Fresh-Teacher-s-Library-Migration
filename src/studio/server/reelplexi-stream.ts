@@ -20,5 +20,5 @@ export function parseDirectStream(payload: unknown, catalogKey: string, withDiag
   const keyExposed = !!catalogKey && (url.includes(catalogKey) || decodedPath.includes(catalogKey) || Array.from(parsed.searchParams.values()).some(v => v.includes(catalogKey)));
   if (keyExposed || Array.from(parsed.searchParams.keys()).some(k => /^(?:api_key|key)$/i.test(k))) return { error: "The direct link contained an API key, so it was refused." };
   const info = [data.type, data.format, data.mime_type, data.content_type, root.type, root.format, root.mime_type, root.content_type].map(text).join(" ");
-  return { url, hls: data.hls === true || root.hls === true || /\.m3u8$/i.test(parsed.pathname) || /mpegurl|\bhls\b/i.test(info), ...(withDiagnostics?{diagnostic:{linkField:selected?.field,format:declaredFormat(info)}}:{}) };
+  return { url, hls: data.hls === true || root.hls === true || /\.m3u8$/i.test(parsed.pathname) || /mpegurl|\bhls\b/i.test(info), ...(withDiagnostics?{diagnostic:{linkField:selected?.field,format:declaredFormat(info),expiresAt:text(data.expires_at||data.expiresAt||root.expires_at||root.expiresAt)}}:{}) };
 }

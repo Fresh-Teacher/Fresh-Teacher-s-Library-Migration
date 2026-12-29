@@ -40,6 +40,13 @@ describe("Studio independent direct and provider tests", () => {
     await waitFor(() => expect(document.querySelector("video")?.src).toBe("https://provider.example/demo.mp4"));
     expect(requests).toHaveBeenCalledTimes(1);
     expect(screen.queryByTitle(movie.title)).not.toBeInTheDocument();
+    const video=document.querySelector("video")!;
+    expect(video.preload).toBe("metadata");
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    fireEvent.loadedMetadata(video);
+    expect(screen.getByText(/Direct player ready/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Play",exact:true}));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledTimes(1);
   });
   it("retries only the selected provider method", async () => {
     requests.mockResolvedValueOnce({ url: "https://provider.example/demo.mp4", hls: false });

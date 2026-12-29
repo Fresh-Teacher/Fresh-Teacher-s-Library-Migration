@@ -1,6 +1,6 @@
 /** Owner-facing playback report. Deliberately excludes signed addresses, tokens, keys,
  * cookies, query strings, response bodies, and free-form browser error messages. */
-export type StreamDiagnostic={recordId?:string;providerOrigin?:string;linkField?:string;format?:string;providerStatus?:number|string};
+export type StreamDiagnostic={recordId?:string;providerOrigin?:string;linkField?:string;format?:string;providerStatus?:number|string;keyEnvironment?:string;expiresAt?:string};
 export const declaredFormat=(value:unknown)=>{
  const v=typeof value==="string"?value.toLowerCase():"";
  if(/mpegurl|\bm3u8\b|\bhls\b/.test(v))return "HLS";
@@ -29,7 +29,7 @@ export function sourceDetails(value:unknown,hls:boolean){
   return {delivery:proxy?"Reelplexi signed proxy":isProvider?"Reelplexi-hosted source":"Other CDN / media host",host:u.hostname.slice(0,160),extension:ext,player:hls||ext==="m3u8"?"HLS":"Native video"};
  }catch{return {delivery:"No stream returned",host:"Not reported",extension:"Unknown",player:"None"}}
 }
-export function buildPlaybackReport(input:{app:string;mode:string;url?:string;hls?:boolean;recordId?:string;diagnostic?:StreamDiagnostic;result:string;mediaCode?:number;mediaHint?:string;pageOrigin?:string;apiStatus?:number|null}){
+export function buildPlaybackReport(input:{app:string;mode:string;url?:string;hls?:boolean;recordId?:string;diagnostic?:StreamDiagnostic;result:string;mediaCode?:number;mediaHint?:string;pageOrigin?:string;apiStatus?:number|null;probe?:string;startup?:string}){
  const d=input.diagnostic||{},s=sourceDetails(input.url,!!input.hls);
  const id=d.recordId||input.recordId||"";
  const field=["stream_url","streamUrl","url","original file field from stream response","Unknown"].includes(d.linkField||"")?d.linkField:"Unknown";
@@ -47,8 +47,26 @@ export function buildPlaybackReport(input:{app:string;mode:string;url?:string;hl
   "Format: "+format+"; extension: "+s.extension,
   "Player engine: "+s.player,
   "Provider response: "+providerStatus,
+  "Key environment: "+(d.keyEnvironment==="live"||d.keyEnvironment==="sandbox"?d.keyEnvironment:"Not reported"),
+  "Stream expiry: "+(d.expiresAt&&Number.isFinite(Date.parse(d.expiresAt))?new Date(d.expiresAt).toISOString():"Not reported"),
+  "Startup: "+(input.startup==="metadata first; manual Play"?"metadata first; manual Play":"Not reported"),
   "Studio HTTP: "+(input.apiStatus||"Not reported"),
   "Result: "+input.result,
   "Media error: "+(input.mediaCode||"None")+(input.mediaCode?" ("+mediaErrorHint(input.mediaHint)+")":""),
+  "Header probe: "+(input.probe||"Not run"),
  ].join("\n");
+}
+
+/** Explicit, owner-triggered HEAD request for headers only. Does not download video,
+ * attach credentials, override the website origin, or retry restricted connections. */
+export async function probeStreamHeaders(address:string):Promise<string>{
+ try{const u=new URL(address);if(u.protocol!=="https:"||u.username||u.password)return "No valid HTTPS media address"}catch{return "No valid HTTPS media address"}
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const response=await fetch(address,{method:"HEAD",cache:"no-store",credentials:"omit",mode:"cors",signal:controller.signal});
+  const raw=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+  const type=/^(?:video\/[a-z0-9.+-]+|application\/(?:vnd\.apple\.mpegurl|x-mpegurl|octet-stream|json)|text\/(?:html|plain))$/.test(raw)?raw:"Not exposed";
+  const range=response.headers.get("accept-ranges")==="bytes"?"Supported":response.headers.get("accept-ranges")==="none"?"None":"Not exposed";
+  return "HEAD HTTP "+response.status+"; type: "+type+"; byte ranges: "+range;
+ }catch(e){return (e as Error)?.name==="AbortError"?"HEAD timed out":"HEAD not observable (network or CORS restriction)"}finally{clearTimeout(timer)}
 }
