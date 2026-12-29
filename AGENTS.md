@@ -91,3 +91,15 @@ use the editor.
 - Fresh Games shares the compact category path list between sitemap and bounded Pages exports; only exported landing pages enter that sitemap, because GitHub Pages returns 404 for unexported game URLs.
 
 - Library, Radio and Games quick search share src/components/navigation/search-dialog.tsx for presentation and keyboard behavior; section adapters own catalog reads and navigation so the experience stays consistent without mixing catalogs.
+
+## Independent Entertainment sections
+- Keep /music, /radio, /freshflix, /tv, /tube and /games in separate section layouts with catalog-only search adapters and theme keys; keep shared audio mounted in __root so navigation does not stop playback. Legacy media addresses redirect permanently to their canonical section.
+
+## Bookshop
+- The free Library at /library is the default entrance (/ redirects there, by owner request); Bookshop lives under /bookshop, preserving catalog isolation.
+- Bookshop is the owner's schoolbook-finder app, imported and run as a marketplace: routes in src/routes/bookshop*.tsx, code in src/lib/bookshop, page styles in src/styles/bookshop, files under public/bookshop. The namespace stops its /about, /shop and image paths colliding with the Library's.
+- Bookshop pages inline their captured stylesheet, so it leaves with the page; section.css holds its tokens and shop-only parts. src/components/bookshop/bookshop-shell.tsx supplies the shared WoodenTopBar and SiteFooter with Bookshop title, menu, search and links, so pages carry no header or footer of their own. The section is always light and shows no chat bubble, since enquiries go to sellers.
+- Browse and detail pages read static JSON shards in the browser (ssr: false), never on the server, to keep the 29,000-item catalog out of server memory.
+- Bookshop sellers live in src/lib/bookshop/sellers.ts; scripts/build-bookshop-sellers.py writes seller ids, similar offers and per-seller pages into the catalog JSON, so browsing by seller never loads the whole catalog. Rerun it after catalog changes.
+- Bookshop listings and item pages reuse the Library's document-gallery.css and .document-* styles through src/components/bookshop/book-catalog.tsx and product-detail.tsx, so both sections keep one card design.
+- List Bookshop's fixed pages in githubPagesPaths; book details use the Pages app shell rather than exporting tens of thousands of HTML pages.

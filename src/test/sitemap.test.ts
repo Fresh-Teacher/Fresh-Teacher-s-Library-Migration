@@ -45,7 +45,8 @@ describe('public library sitemap', () => {
     const paths = freshflixCategoryPaths();
     expect(paths).toContain('/freshflix/category/luganda-translated');
     expect(paths).toContain('/freshflix/category/vj-junior');
-    expect(paths).toContain('/freshflix/category/action-movies');
+    expect(paths).toContain('/freshflix/category/translated-action-movies');
+    expect(paths).not.toContain('/freshflix/category/action-movies');
     expect(new Set(paths).size).toBe(paths.length);
     expect(paths).toEqual(categorySlugs.map(slug => `/freshflix/category/${slug}`));
     expect(githubPagesPaths()).toEqual(expect.arrayContaining(paths));
@@ -77,4 +78,13 @@ describe('public library sitemap', () => {
     }
     expect(githubPagesPaths()).toEqual(expect.arrayContaining(gamesLandingPaths()));
   });
+});
+it('lists educational collection canonical paths without default search parameters', () => {
+  const root = createRootRoute({ staticData: { sitemap: false } });
+  const collection = createRoute({ getParentRoute: () => root, path: 'tube/education/$slug', staticData: { sitemap: true }, validateSearch: () => ({ q: '', page: 1 }) });
+  const router = createRouter({ routeTree: root.addChildren([collection]) });
+  const location = router.buildLocation({ to: '/tube/education/$slug', params: { slug: 'all' }, search: { q: '', page: 1 } });
+  const path = sitemapPathForLocation(router, { pathname: location.pathname, publicHref: location.pathname }, '/tube/education/$slug');
+  expect(path).toBe('/tube/education/all');
+  expect(githubPagesPaths()).toContain(path);
 });
