@@ -7,6 +7,7 @@ import { getNavigationCategories } from "@/lib/freshflix/navigation";
 import type { CategoryDef } from "@/lib/freshflix/categories";
 import { Wordmark } from "./Wordmark";
 import { InstallAppButton } from "@/components/install-dialog";
+import { MAASOKULUTIMBE_ONLY } from "@/lib/freshflix/catalog-visibility";
 
 const categories = getNavigationCategories();
 const linkClass = "flex min-h-11 w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -18,14 +19,15 @@ export function NavigationDrawer() {
   useEffect(() => { setOpen(false); }, [href]);
   const close = () => setOpen(false);
 
-  // Swipe right from the left edge opens the drawer; swipe left closes it.
+  // Swipe left closes the drawer. Only a tap on the menu button opens it.
   useEffect(() => {
+    if (!open) return;
     let startX = 0, startY = 0, tracking = false;
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
       if (!t || e.touches.length > 1) return;
       startX = t.clientX; startY = t.clientY;
-      tracking = open || startX <= 24;
+      tracking = true;
     };
     const onEnd = (e: TouchEvent) => {
       if (!tracking) return;
@@ -34,8 +36,7 @@ export function NavigationDrawer() {
       if (!t) return;
       const dx = t.clientX - startX, dy = t.clientY - startY;
       if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      if (!open && dx > 0) setOpen(true);
-      else if (open && dx < 0) setOpen(false);
+      if (dx < 0) setOpen(false);
     };
     window.addEventListener("touchstart", onStart, { passive: true });
     window.addEventListener("touchend", onEnd, { passive: true });
@@ -59,8 +60,7 @@ export function NavigationDrawer() {
         <nav aria-label="Quick access" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-8 pt-3">
           <Link to="/freshflix" onClick={close} className={linkClass} activeOptions={{ exact: true }} activeProps={activeProps}><Home className="h-4 w-4 text-muted-foreground" />Home</Link>
           <Link to="/freshflix/search" search={{ q: "" }} onClick={close} className={linkClass} activeProps={activeProps}><Search className="h-4 w-4 text-muted-foreground" />Search</Link>
-          <Link to="/freshflix/series" onClick={close} className={linkClass} activeProps={activeProps}><Tv className="h-4 w-4 text-muted-foreground" />Luganda Series</Link>
-          <Link to="/freshflix/live" preload={false} onClick={close} className={linkClass} activeProps={activeProps}><RadioTower className="h-4 w-4 text-muted-foreground" /><span className="flex-1">Live TV</span><span className="live-tv-nav-dot" aria-hidden="true" /></Link>
+          {!MAASOKULUTIMBE_ONLY && <Link to="/freshflix/series" onClick={close} className={linkClass} activeProps={activeProps}><Tv className="h-4 w-4 text-muted-foreground" />Luganda Series</Link>}
           <InstallAppButton app="freshflix" className={`${linkClass} w-full text-left`} onOpen={close}><Download className="h-4 w-4 text-muted-foreground" />Install App</InstallAppButton>
           <div className="mt-4 border-t border-border pt-5">
             <h2 className="px-3 font-display text-xl">Categories</h2>
