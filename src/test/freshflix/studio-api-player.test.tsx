@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiPlayer } from "@/studio/ApiPlayer";
 import { api, ApiError } from "@/studio/api";
@@ -10,7 +10,7 @@ vi.mock("@/studio/api", async (original) => ({
 
 const movie = { kind: "movies", id: "123", title: "Demo title", note: "" } as const;
 const requests = vi.mocked(api);
-describe("Studio direct-first playback", () => {
+describe("Studio independent direct and provider tests", () => {
   beforeEach(() => {
     requests.mockReset();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
@@ -20,10 +20,14 @@ describe("Studio direct-first playback", () => {
     cleanup();
     vi.restoreAllMocks();
   });
-  it("requests direct video before an official player and falls back if the direct request fails", async () => {
+  it("reports direct failure without requesting an iframe until explicitly selected", async () => {
     requests.mockRejectedValueOnce(new Error("Stream unavailable"));
     requests.mockResolvedValueOnce({ player: "https://provider.example/embed/movie/123?token=test" });
     render(<ApiPlayer m={movie} close={() => {}} />);
+    await screen.findByText("Stream unavailable");
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTitle(movie.title)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Provider player" }));
     await waitFor(() => expect(screen.getByTitle(movie.title)).toBeInTheDocument());
     expect(requests).toHaveBeenCalledTimes(2);
     expect(requests.mock.calls[0]?.[0]).toContain("what=stream");
@@ -36,6 +40,19 @@ describe("Studio direct-first playback", () => {
     await waitFor(() => expect(document.querySelector("video")?.src).toBe("https://provider.example/demo.mp4"));
     expect(requests).toHaveBeenCalledTimes(1);
     expect(screen.queryByTitle(movie.title)).not.toBeInTheDocument();
+  });
+  it("retries only the selected provider method", async () => {
+    requests.mockResolvedValueOnce({ url: "https://provider.example/demo.mp4", hls: false });
+    requests.mockRejectedValueOnce(new Error("Provider player denied"));
+    requests.mockResolvedValueOnce({ player: "https://provider.example/embed/movie/123?token=test" });
+    render(<ApiPlayer m={movie} close={() => {}} />);
+    await waitFor(() => expect(document.querySelector("video")?.src).toBe("https://provider.example/demo.mp4"));
+    fireEvent.click(screen.getByRole("button", { name: "Provider player" }));
+    await screen.findByText("Provider player denied");
+    fireEvent.click(screen.getByRole("button", { name: "Retry selected player" }));
+    await screen.findByTitle(movie.title);
+    expect(requests.mock.calls[1]?.[0]).toContain("what=player");
+    expect(requests.mock.calls[2]?.[0]).toContain("what=player");
   });
   it("does not try another playback method when the Studio session is expired", async () => {
     requests.mockRejectedValueOnce(new ApiError("Studio sign-in required.", 401));

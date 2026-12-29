@@ -4,6 +4,7 @@
 import { catalogKey, playerKey, type Env } from "./env";
 import type { Manager } from "./auth";
 import { requestPlayerGrant } from "./reelplexi-player";
+import { parseDirectStream } from "./reelplexi-stream";
 import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { audit, fail, getSetting, j, matchKey, now, readJson, setSetting, str } from "./util";
@@ -381,11 +382,9 @@ export async function details(env: Env, kind: Kind, id: string) {
 }
 async function mediaLink(env: Env, path: string, what: "stream" | "download", requestOrigin?: string): Promise<Link> {
   try {
-    const b = one(await call(env, `/${what}/${path}`, requestOrigin)),
-      url =
-        what === "stream"
-          ? s(b?.stream_url || b?.url)
-          : s(b?.download_url || b?.downloadUrl || b?.url);
+    const body = await call(env, `/${what}/${path}`, requestOrigin);
+    if (what === "stream") return parseDirectStream(body, catalogKey(env));
+    const b = one(body), url = s(b?.download_url || b?.downloadUrl || b?.url);
     if (!/^https:\/\//i.test(url)) return { error: `Reelplexi returned no ${what} link` };
     if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))
       return { error: "The link contained the API key, so it was refused" };
@@ -393,7 +392,9 @@ async function mediaLink(env: Env, path: string, what: "stream" | "download", re
     // a viewer's browser on this website. A playlist is the exception and says so.
     return { url, hls: b.hls === true || /\.m3u8(?:\?|$)/i.test(url) || /mpegurl|\bhls\b/i.test([b.type, b.format, b.mime_type, b.content_type].map(s).join(" ")) };
   } catch (e) {
-    return { error: (e as Error).message };
+    const status = (e as { status?: number })?.status;
+    const message = (e as Error).message;
+    return { error: what === "stream" ? "Direct stream API" + (status ? " HTTP " + status : "") + ": " + message : message };
   }
 }
 /** Links are signed and last about an hour, so they are asked for when someone presses play and reused for 20 minutes. */

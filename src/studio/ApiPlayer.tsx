@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
-import { api, ApiError } from "./api";
+import { api } from "./api";
 
 export type Pick = { title: string; note: string } & (
   { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
@@ -35,7 +35,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [at, setAt] = useState<Episode | null>(null),
     [src, setSrc] = useState<Link | null>(null),
     [hosted, setHosted] = useState(""),
-    [mode, setMode] = useState<"auto" | "direct" | "hosted">("auto"),
+    [mode, setMode] = useState<"direct" | "hosted">("direct"),
     [directFailure, setDirectFailure] = useState(""),
     [retry, setRetry] = useState(0),
     [state, setState] = useState("Getting the video link…"),
@@ -97,35 +97,31 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       setSrc(l);
     })().catch((e) => {
       if (!live) return;
-      if (mode === "auto" && !(e instanceof ApiError && e.status === 401)) {
-        setDirectFailure(err(e));
-        setMode("hosted");
-      } else say(err(e), true);
+      if (mode === "direct") setDirectFailure(err(e));
+      say(err(e), true);
     });
     return () => {
       live = false;
     };
   }, [m.kind, m.id, path, mode, retry]);
   const failedDirect = (message: string) => {
-    if (m.kind !== "upload" && mode === "auto") {
-      setDirectFailure(message);
-      setMode("hosted");
-    } else {
-      say(message, true);
-    }
+    if (m.kind !== "upload") setDirectFailure(message);
+    say(message, true);
   };
-  const retryAutomatic = () => {
-    setDirectFailure("");
-    setMode("auto");
+  // Never switch playback methods after a failure: this is an explicit comparison.
+  const selectMode = (next: "direct" | "hosted") => {
+    if (next === "direct") setDirectFailure("");
+    setMode(next);
     setRetry((n) => n + 1);
   };
+  const retrySelected = () => selectMode(mode);
   useEffect(() => {
     const v = video.current;
     if (!v || !src) return;
     let stop = () => {},
       gone = false;
     const play = () => void v.play().catch(() => undefined);
-    if (src.hls && !v.canPlayType("application/vnd.apple.mpegurl")) {
+    if ((src.hls || /\.m3u8(?:[?#]|$)/i.test(src.url)) && !v.canPlayType("application/vnd.apple.mpegurl")) {
       void import("hls.js").then(({ default: Hls }) => {
         if (gone) return;
         if (!Hls.isSupported()) {
@@ -135,7 +131,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         const h = new Hls({ enableWorker: true });
         stop = () => h.destroy();
         h.on(Hls.Events.ERROR, (_, d) => {
-          if (!gone && d.fatal) failedDirect("The HLS video could not load (" + d.type + ").");
+          if (!gone && d.fatal) failedDirect("HLS playback failed (" + d.type + (d.details ? ": " + d.details : "") + ").");
         });
         h.on(Hls.Events.MEDIA_ATTACHED, () => h.loadSource(src.url));
         h.on(Hls.Events.MANIFEST_PARSED, play);
@@ -146,8 +142,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       v.load();
       play();
     }
-    // A stalled connection may never dispatch a media error. Only switch if the browser
-    // still has no decoded data after the startup window; a paused but ready video is fine.
+    // Report a stalled direct stream without silently changing playback methods.
     const startup = window.setTimeout(() => {
       if (!gone && v.readyState < 2) failedDirect("Direct video did not become ready within 25 seconds.");
     }, 25_000);
@@ -186,6 +181,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           <div>
             <h2>{m.title}</h2>
             <small>{m.note}</small>
+            <p className="fs-note" style={{ margin: "4px 0 0" }}>{m.kind === "upload" ? "Uploaded video" : mode === "direct" ? "Reelplexi · Fresh TV direct player" : "Reelplexi · Provider embedded player"}</p>
           </div>
           <button aria-label="Close player" onClick={close} autoFocus>
             <X size={20} />
@@ -201,31 +197,25 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             referrerPolicy="strict-origin-when-cross-origin"
           />
         )}
-        <video
-          hidden={!!hosted}
+        {src && !hosted && <video
           ref={video}
           controls
           playsInline
           preload="auto"
           onCanPlay={(e) => {
             if (!src || hosted) return;
-            if (!e.currentTarget.videoWidth) {
-              failedDirect("This device could not decode a video picture.");
-              return;
-            }
             say(`Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`);
           }}
           onWaiting={() => src && !hosted && say("Loading more of the video…")}
-          onPlaying={() => src && !hosted && say("Direct video is playing.")}
+          onPlaying={() => { if (src && !hosted) { setDirectFailure(""); say("Direct video is playing."); } }}
           onError={() => {
             if (!src || hosted || mode === "hosted" || !video.current?.error) return;
-            failedDirect(
-              video.current.error.code === 3 || video.current.error.code === 4
-                ? "This device cannot play the returned video format."
-                : "The direct video connection failed.",
-            );
+            const code = video.current.error.code;
+            const reasons: Record<number, string> = { 1: "Playback interrupted", 2: "Video network connection failed", 3: "Video decoding failed", 4: "The returned video format or source is unsupported" };
+            failedDirect((reasons[code] || "Direct video failed") + " (media code " + code + ").");
           }}
-        />
+        />}
+        {!src && !hosted && <div style={{ aspectRatio: "16 / 9", background: "#101419", display: "grid", placeItems: "center", borderRadius: 8 }}><span className="fs-note">{bad ? "No video loaded" : "Waiting for video…"}</span></div>}
         <p className={bad ? "fs-error" : "fs-note"} role="status">
           {!bad && /…$/.test(state) && <LoaderCircle size={15} className="fs-spin" />} {state}
         </p>
@@ -239,7 +229,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
               value={at.season}
               onChange={(e) => {
                 setAt(list.find((x) => x.season === Number(e.target.value)) || at);
-                retryAutomatic();
+                selectMode("direct");
               }}
             >
               {seasons.map((s) => (
@@ -257,7 +247,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
                     (x) => x.season === at.season && x.episode === Number(e.target.value),
                   ) || at,
                 );
-                retryAutomatic();
+                selectMode("direct");
               }}
             >
               {list
@@ -273,16 +263,17 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         )}
         <div className="fs-actions">
           {m.kind !== "upload" && !!path && (
-            <button className="fm-secondary" onClick={() => { setDirectFailure(""); setMode(mode === "hosted" ? "direct" : "hosted"); }}>
-              <Play size={16} /> {mode === "hosted" ? "Try direct video" : "Reelplexi player"}
-            </button>
+            <>
+              <button className={mode === "direct" ? "fm-primary" : "fm-secondary"} aria-pressed={mode === "direct"} onClick={() => selectMode("direct")}><Play size={16} /> Direct player</button>
+              <button className={mode === "hosted" ? "fm-primary" : "fm-secondary"} aria-pressed={mode === "hosted"} onClick={() => selectMode("hosted")}>Provider player</button>
+            </>
           )}
           <button
             className="fm-secondary"
             disabled={m.kind === "series" && !path}
-            onClick={retryAutomatic}
+            onClick={retrySelected}
           >
-            Retry player
+            Retry selected player
           </button>
           {src && !hosted && (
             <button className="fm-secondary" onClick={() => void video.current?.play().catch(() => undefined)}>
