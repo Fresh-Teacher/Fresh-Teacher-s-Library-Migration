@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
 import { api, ApiError } from "./api";
-import { buildPlaybackReport, probeStreamHeaders, type StreamDiagnostic } from "./playback-report";
+import { buildPlaybackReport, probeStreamHeaders, probeVideoRange, type StreamDiagnostic } from "./playback-report";
 
 export type Pick = { title: string; note: string } & (
   { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
@@ -47,7 +47,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [mediaHint, setMediaHint] = useState(""),
     [apiStatus,setApiStatus] = useState<number|null>(null),
     [copied,setCopied] = useState(""),
-    [probe,setProbe]=useState(""),[probeBusy,setProbeBusy]=useState(false);
+    [probe,setProbe]=useState(""),[rangeProbe,setRangeProbe]=useState(""),[probeBusy,setProbeBusy]=useState(false);
   const say = (text: string, failed = false) => {
     setState(text);
     setBad(failed);
@@ -78,7 +78,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     let live = true;
     setSrc(null);
     setMediaCode(0);setMediaHint("");setApiStatus(null);setCopied("");
-    probeGeneration.current++;setProbe("");setProbeBusy(false);
+    probeGeneration.current++;setProbe("");setRangeProbe("");setProbeBusy(false);
     setHosted("");
     setSaving("");
     if (m.kind === "upload") {
@@ -183,8 +183,9 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     }
   };
   const seasons = [...new Set((list || []).map((e) => e.season))];
-  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus,probe,startup:"metadata first; manual Play"});
+  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus,probe,rangeProbe,startup:"metadata first; manual Play"});
   async function checkHeaders(){if(!src?.url||m.kind==="upload")return;const attempt=++probeGeneration.current;setProbeBusy(true);setProbe("");const result=await probeStreamHeaders(src.url);if(attempt===probeGeneration.current){setProbe(result);setProbeBusy(false)}}
+  async function checkRange(){if(!src?.url||m.kind==="upload")return;const attempt=++probeGeneration.current;setProbeBusy(true);setRangeProbe("");const result=await probeVideoRange(src.url);if(attempt===probeGeneration.current){setRangeProbe(result);setProbeBusy(false)}}
   async function copyReport(){try{await navigator.clipboard.writeText(report);setCopied("Report copied")}catch{setCopied("Copy the report text below")}}
   return (
     <div className="fs-modal" role="dialog" aria-modal="true" aria-label={m.title} onClick={close}>
@@ -302,7 +303,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             <Download size={16} /> Download
           </button>
         </div>
-        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre>{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkHeaders()}>{probeBusy?"Checking headers…":"Check stream headers"}</button>} <button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
+        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre>{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkHeaders()}>{probeBusy?"Checking headers…":"Check stream headers"}</button>}{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkRange()}>Check video response</button>} <button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
         {saving && (
           <p className={/^Download failed/.test(saving) ? "fs-error" : "fs-note"} role="status">
             {saving}
