@@ -568,6 +568,13 @@ function ApiMovies({
         text="Movies and series that come from Reelplexi. They are kept apart from uploaded movies."
       />
       {pick && <ApiPlayer m={pick} close={() => setPick(null)} />}
+      <div className="fs-box" style={{ marginBottom: 16 }}>
+        <h2>Fast Movies playback test</h2>
+        <p className="fs-note">One original MP4 served by Fast Movies. Tests the same Fresh TV direct player without Reelplexi.</p>
+        <div className="fs-actions">
+          <button className="fm-primary" onClick={() => setPick({ kind: "fast-movies-test", id: "original-sample", title: "Fast Movies test clip", note: "Original MP4 · 6 seconds" })}><Play size={16} /> Play test video</button>
+        </div>
+      </div>
       <div className="fs-two">
         <div className="fs-box">
           <h2>{d.connected ? "Reelplexi is connected" : "Reelplexi is not connected yet"}</h2>

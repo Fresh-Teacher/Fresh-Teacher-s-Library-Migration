@@ -4,7 +4,7 @@ import { api, ApiError } from "./api";
 import { buildPlaybackReport, probeStreamHeaders, probeVideoRange, type StreamDiagnostic } from "./playback-report";
 
 export type Pick = { title: string; note: string } & (
-  { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
+  { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string } | { kind: "fast-movies-test"; id: "original-sample" }
 );
 type Link = { url: string; hls: boolean; diagnostic?: StreamDiagnostic };
 type Episode = { season: number; episode: number; title: string };
@@ -25,6 +25,7 @@ const save = (url: string, name = "") => {
 };
 /** Starts a download and says so. Used by the button on each title. */
 export async function startDownload(m: Pick) {
+  if (m.kind === "fast-movies-test") return;
   if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
   else save((await link("download", `movie/${m.id}`)).url, `${m.title}.mp4`);
 }
@@ -81,6 +82,11 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     probeGeneration.current++;setProbe("");setRangeProbe("");setProbeBusy(false);
     setHosted("");
     setSaving("");
+    if (m.kind === "fast-movies-test") {
+      say("Loading Fast Movies’ original test video…");
+      setSrc({ url: "https://fastmovies.app/api/v1/player/partner-sample", hls: false, diagnostic: { recordId: m.id, providerOrigin: "https://fastmovies.app", format: "MP4" } });
+      return;
+    }
     if (m.kind === "upload") {
       say("Loading the uploaded video…");
       setSrc({ url: `/api/studio/preview?id=${m.id}`, hls: false });
@@ -169,6 +175,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     return () => removeEventListener("keydown", key);
   }, [close]);
   const download = async () => {
+    if (m.kind === "fast-movies-test") return;
     setSaving("Getting the download link…");
     try {
       if (m.kind === "upload") await startDownload(m);
@@ -194,7 +201,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
           <div>
             <h2>{m.title}</h2>
             <small>{m.note}</small>
-            <p className="fs-note" style={{ margin: "4px 0 0" }}>{m.kind === "upload" ? "Uploaded video" : mode === "direct" ? "Reelplexi · Fresh TV direct player" : "Reelplexi · Provider embedded player"}</p>
+            <p className="fs-note" style={{ margin: "4px 0 0" }}>{m.kind === "fast-movies-test" ? "Fast Movies · Fresh TV direct player" : m.kind === "upload" ? "Uploaded video" : mode === "direct" ? "Reelplexi · Fresh TV direct player" : "Reelplexi · Provider embedded player"}</p>
           </div>
           <button aria-label="Close player" onClick={close} autoFocus>
             <X size={20} />
@@ -212,6 +219,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         )}
         {src && !hosted && <video
           ref={video}
+          crossOrigin={m.kind === "fast-movies-test" ? "anonymous" : undefined}
           controls
           playsInline
           preload={m.kind==="upload"?"auto":"metadata"}
@@ -295,13 +303,13 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
               <Play size={16} /> Play
             </button>
           )}
-          <button
+          {m.kind !== "fast-movies-test" && <button
             className="fm-primary"
             disabled={m.kind === "series" && !at}
             onClick={() => void download()}
           >
             <Download size={16} /> Download
-          </button>
+          </button>}
         </div>
         {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre>{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkHeaders()}>{probeBusy?"Checking headers…":"Check stream headers"}</button>}{src&&<button type="button" disabled={probeBusy} className="fm-secondary" onClick={()=>void checkRange()}>Check video response</button>} <button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
         {saving && (
