@@ -5,6 +5,7 @@ import { catalogKey, playerKey, type Env } from "./env";
 import type { Manager } from "./auth";
 import { requestPlayerGrant } from "./reelplexi-player";
 import { parseDirectStream } from "./reelplexi-stream";
+import type { StreamDiagnostic } from "../playback-report";
 import { findLugandaStreams, findNonTranslatedStreams } from "@/lib/freshflix/luganda-movies";
 import { hasLocalSeries } from "@/lib/freshflix/luganda-series";
 import { audit, fail, getSetting, j, matchKey, now, readJson, setSetting, str } from "./util";
@@ -373,7 +374,7 @@ export async function advance(env: Env) {
 }
 
 /** The parts of Reelplexi that play or download one title. `path` is "movie/12" or "tv/34/1/2" (series, season, episode). */
-type Link = { url: string; hls: boolean } | { error: string };
+type Link = { url: string; hls: boolean; diagnostic?: StreamDiagnostic } | { error: string };
 /** The movie list has no descriptions; they are read when a title is first opened, then kept. */
 export async function details(env: Env, kind: Kind, id: string) {
   const m = normalize(one(await call(env, `/${kind}/${encodeURIComponent(id)}`)));
@@ -383,7 +384,11 @@ export async function details(env: Env, kind: Kind, id: string) {
 async function mediaLink(env: Env, path: string, what: "stream" | "download", requestOrigin?: string): Promise<Link> {
   try {
     const body = await call(env, `/${what}/${path}`, requestOrigin);
-    if (what === "stream") return parseDirectStream(body, catalogKey(env));
+    if (what === "stream") {
+      const link = parseDirectStream(body, catalogKey(env), !!requestOrigin);
+      if (requestOrigin && "url" in link) return { ...link, diagnostic: { ...link.diagnostic, recordId: path.replace(/^movie\//,""), providerOrigin: requestOrigin, providerStatus: "accepted" } };
+      return link;
+    }
     const b = one(body), url = s(b?.download_url || b?.downloadUrl || b?.url);
     if (!/^https:\/\//i.test(url)) return { error: `Reelplexi returned no ${what} link` };
     if (url.includes(catalogKey(env)) || /[?&](?:api_key|key)=/i.test(url))

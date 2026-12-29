@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseDirectStream } from "@/studio/server/reelplexi-stream";
 describe("Reelplexi direct-stream response", () => {
+  it("returns format and field only when owner diagnostics are requested", () => {
+    const answer = {data:{stream_url:"https://media.example/demo.mkv?token=test",format:"mkv"}};
+    expect(parseDirectStream(answer,"sk_live_test",true)).toMatchObject({diagnostic:{linkField:"stream_url",format:"MKV / Matroska"}});
+    expect(parseDirectStream(answer,"sk_live_test")).not.toHaveProperty("diagnostic");
+  });
   const key = "sk_live_test_private";
   it("reads a signed native stream and detects HLS from the manifest path", () => {
     const url = "https://media.example/playlist.m3u8?token=example";

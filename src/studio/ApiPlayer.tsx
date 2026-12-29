@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { buildPlaybackReport, type StreamDiagnostic } from "./playback-report";
 
 export type Pick = { title: string; note: string } & (
   { kind: "movies" | "series"; id: string } | { kind: "upload"; id: string; file: string }
 );
-type Link = { url: string; hls: boolean };
+type Link = { url: string; hls: boolean; diagnostic?: StreamDiagnostic };
 type Episode = { season: number; episode: number; title: string };
 const err = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const link = (what: "stream" | "download", path: string) =>
@@ -40,7 +41,11 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     [retry, setRetry] = useState(0),
     [state, setState] = useState("Getting the video link…"),
     [bad, setBad] = useState(false),
-    [saving, setSaving] = useState("");
+    [saving, setSaving] = useState(""),
+    [mediaCode, setMediaCode] = useState(0),
+    [mediaHint, setMediaHint] = useState(""),
+    [apiStatus,setApiStatus] = useState<number|null>(null),
+    [copied,setCopied] = useState("");
   const say = (text: string, failed = false) => {
     setState(text);
     setBad(failed);
@@ -70,6 +75,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
   useEffect(() => {
     let live = true;
     setSrc(null);
+    setMediaCode(0);setMediaHint("");setApiStatus(null);setCopied("");
     setHosted("");
     setSaving("");
     if (m.kind === "upload") {
@@ -86,6 +92,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
         );
         if (!live) return;
         if (!player) throw new Error("Reelplexi did not return a player.");
+        setApiStatus(200);
         setHosted(player);
         say("Reelplexi player available. Press play inside the frame.");
         return;
@@ -94,9 +101,11 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
       if (!live) return;
       if (!/^https:\/\//i.test(l.url)) throw new Error("Provider returned an invalid video address.");
       say("Direct video link received. Loading…");
+      setApiStatus(200);
       setSrc(l);
     })().catch((e) => {
       if (!live) return;
+      if(e instanceof ApiError)setApiStatus(e.status);
       if (mode === "direct") setDirectFailure(err(e));
       say(err(e), true);
     });
@@ -174,6 +183,8 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     }
   };
   const seasons = [...new Set((list || []).map((e) => e.season))];
+  const report=buildPlaybackReport({app:"Fresh TV",mode:mode==="direct"?"Direct":"Provider embedded",url:src?.url,hls:src?.hls,recordId:path.replace(/^movie\//,""),diagnostic:src?.diagnostic,result:bad||mediaCode?"Failed":state==="Direct video is playing."?"Playing":hosted?"Embedded frame loaded; playback unverified":state.startsWith("Direct player ready")?"Ready":src?"Loading":"Requesting",mediaCode,mediaHint,pageOrigin:typeof window==="undefined"?"":window.location.origin,apiStatus});
+  async function copyReport(){try{await navigator.clipboard.writeText(report);setCopied("Report copied")}catch{setCopied("Copy the report text below")}}
   return (
     <div className="fs-modal" role="dialog" aria-modal="true" aria-label={m.title} onClick={close}>
       <div onClick={(e) => e.stopPropagation()}>
@@ -207,10 +218,11 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             say(`Direct player ready${Number.isFinite(e.currentTarget.duration) ? `, ${length(e.currentTarget.duration)} long` : ""}. Press play.`);
           }}
           onWaiting={() => src && !hosted && say("Loading more of the video…")}
-          onPlaying={() => { if (src && !hosted) { setDirectFailure(""); say("Direct video is playing."); } }}
+          onPlaying={() => { if (src && !hosted) { setDirectFailure(""); setMediaCode(0);setMediaHint(""); say("Direct video is playing."); } }}
           onError={() => {
             if (!src || hosted || mode === "hosted" || !video.current?.error) return;
             const code = video.current.error.code;
+            setMediaCode(code);setMediaHint(video.current.error.message||"");
             const reasons: Record<number, string> = { 1: "Playback interrupted", 2: "Video network connection failed", 3: "Video decoding failed", 4: "The returned video format or source is unsupported" };
             failedDirect((reasons[code] || "Direct video failed") + " (media code " + code + ").");
           }}
@@ -288,6 +300,7 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
             <Download size={16} /> Download
           </button>
         </div>
+        {m.kind!=="upload" && <details style={{marginTop:10}}><summary style={{cursor:"pointer"}}>Playback diagnostics — compare with Fast Movies</summary><pre className="fs-note" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:12}}>{report}</pre><button type="button" className="fm-secondary" onClick={()=>void copyReport()}>Copy playback report</button>{copied&&<p className="fs-note" role="status">{copied}</p>}</details>}
         {saving && (
           <p className={/^Download failed/.test(saving) ? "fs-error" : "fs-note"} role="status">
             {saving}
