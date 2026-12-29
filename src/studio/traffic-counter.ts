@@ -18,7 +18,7 @@ export function startTrafficCounter() {
     }
   };
   const movie = () =>
-    /^\/freshflix\/(movie|tv|lesson)\//.test(location.pathname)
+    /^\/(freshflix|tube)\/(movie|tv|lesson)\//.test(location.pathname)
       ? (document.querySelector("h1")?.textContent || document.title).trim().slice(0, 160)
       : "";
   const inStudio = () => /^\/studio(\/|$)/.test(location.pathname);

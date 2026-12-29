@@ -84,10 +84,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Fresh Teacher's Library" },
-      { name: "description", content: "Fresh Teacher's educational resource library." },
+      { name: "description", content: "Free lesson notes and past papers in Fresh Teacher’s Library, plus the Bookshop and Entertainment sections." },
       { name: "author", content: "Fresh Teacher" },
       { property: "og:title", content: "Fresh Teacher's Library" },
-      { property: "og:description", content: "Fresh Teacher's educational resource library." },
+      { property: "og:description", content: "Free lesson notes and past papers in Fresh Teacher’s Library, plus the Bookshop and Entertainment sections." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "theme-color", content: "#1b2437" },
@@ -129,7 +129,7 @@ function RootShell({ children }: { children: ReactNode }) {
   const importedDocument = useImportedMatches({ select: matches => matches.at(-1)?.staticData.importedDocument });
   const pathname = useLocation({ select: location => location.pathname });
   const section = useLocation({ select: location => appSection(location.pathname) });
-  const entertainment = section === 'television';
+  const entertainment = section === 'television' || section === 'tv' || section === 'tube';
   useLayoutEffect(() => { syncSectionTheme(section); }, [section]);
   return (
     <html lang="en" suppressHydrationWarning {...importedDocument?.html} data-app={entertainment ? 'freshflix' : section}>
@@ -143,7 +143,7 @@ function RootShell({ children }: { children: ReactNode }) {
         {/* One app for the whole site: same manifest and laptop icon in every section. */}
         <link rel="manifest" href={appIdentity.manifest} />
         {/* Imported Library pages still use these icons; Radio and Fresh TV do not. */}
-        {section === 'library' && !isStudioPath(pathname) && <>
+        {section === 'library' && !isStudioPath(pathname) && pathname.replace(/\/$/, '') !== '/entertainment' && <>
           <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
           <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/v4-shims.min.css" />
         </>}
@@ -168,8 +168,9 @@ function RootComponent() {
   const pathname = useLocation({ select: location => location.pathname });
   useEffect(() => { countView = startTrafficCounter() ?? countView; countView?.(); }, [pathname]);
   const studio = isStudioPath(pathname);
+  const hub = useLocation({ select: location => location.pathname.replace(/\/$/, '') === '/entertainment' });
   const section = useLocation({ select: location => appSection(location.pathname) });
-  const entertainment = section === 'television';
+  const entertainment = section === 'television' || section === 'tv' || section === 'tube';
   useLayoutEffect(() => { syncSectionTheme(section); }, [section]);
 
   // The management Studio has its own screens: no visitor menus, sounds, chat or adverts.
@@ -180,16 +181,16 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <MusicPlayerProvider>
       <LibraryDoorAudio />
-      {section === 'library' ? <LibraryShell><Outlet /></LibraryShell> : <Outlet />}
+      {section === 'library' ? <LibraryShell lightweight={hub}><Outlet /></LibraryShell> : <Outlet />}
       <GlobalMusicPlayer />
       <FloatingVideoDock />
-      <WhatsAppChat />
-      {section === 'library' && <FloatingLibraryInstallButton />}
+      {section !== 'bookshop' && <WhatsAppChat />}
+      {section === 'library' && !hub && <FloatingLibraryInstallButton />}
       <RouteProgressBar />
       <AppBottomNav />
       <VisitorNotices app={entertainment ? 'freshflix' : 'library'} />
       <Toaster />
-      <SeasonalOverlay />
+      {!hub && <SeasonalOverlay />}
       </MusicPlayerProvider>
     </QueryClientProvider>
   );

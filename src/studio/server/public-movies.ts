@@ -128,7 +128,7 @@ export const studioRows = () =>
     return [
       { title: STUDIO_CATEGORY.title, items: api.map(apiCard) },
       { title: "More new series", items: shows.map(showCard) },
-      { title: "New on Fresh TV", items: own.map(ownCard) },
+      { title: "New on FreshFlix", items: own.map(ownCard) },
     ].filter((r) => r.items.length);
   });
 export const studioSearch = (query: string) =>

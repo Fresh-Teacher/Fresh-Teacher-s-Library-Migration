@@ -1,5 +1,6 @@
 /** Turns pasted text into movies: plain links, rows from a spreadsheet, or a block of his old list. Nothing is sent anywhere. */
 import { episodeUrl, type LugandaSeries } from "@/lib/freshflix/series-episodes";
+import { youtubeMovieUrl } from "@/lib/freshflix/playback-source";
 import { fromFilename, type KnownVj } from "./movie-autofill";
 import { GENRES } from "./Upload";
 
@@ -53,6 +54,8 @@ const genreOf = (v: string) =>
 
 /** The title, VJ, year and episode hidden in a link such as ".../Oceans Eleven by Vj Tom - Mobifliks.com.mp4". */
 export function fromLink(link: string, vjs: KnownVj[]) {
+  // A YouTube address holds no title, so nothing is guessed from it.
+  if (youtubeMovieUrl(link)) return { title: "", vj: "", year: 0, genre: "", season: 0, episode: 0 };
   let name = link;
   try {
     const u = new URL(link),

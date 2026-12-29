@@ -490,7 +490,7 @@ export function LinksPage({
                 />
                 <span>
                   <b>Feature this title</b>
-                  <small>Put it first in “New on Fresh TV”</small>
+                  <small>Put it first in “New on FreshFlix”</small>
                 </span>
               </label>
               <Rights on={rights} set={setRights} />

@@ -20,7 +20,7 @@ export function FrontPage({ notify }: { notify: Notify }) {
     <>
       <Heading
         title="Front page"
-        text="The shelves visitors see on Fresh TV, from top to bottom. Hide the ones you do not want."
+        text="The shelves visitors see on FreshFlix, from top to bottom. Hide the ones you do not want."
       />
       <div className="fs-box">
         {!d ? (

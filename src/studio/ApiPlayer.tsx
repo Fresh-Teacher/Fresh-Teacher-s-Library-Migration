@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, LoaderCircle, Play, X } from "lucide-react";
+import { youtubeMovieUrl } from "@/lib/freshflix/playback-source";
 import { api, ApiError } from "./api";
 import {
   buildPlaybackReport,
@@ -32,7 +33,8 @@ const save = (url: string, name = "") => {
 };
 /** Starts a download and says so. Used by the button on each title. */
 export async function startDownload(m: Pick) {
-  if (m.kind === "link") save(m.id, `${m.title}.mp4`);
+  if (m.kind === "link" && youtubeMovieUrl(m.id)) window.open(m.id, "_blank", "noopener");
+  else if (m.kind === "link") save(m.id, `${m.title}.mp4`);
   else if (m.kind === "upload") save(`/api/studio/preview?id=${m.id}`, m.file || `${m.title}.mp4`);
   else save((await link("download", `movie/${m.id}`)).url, `${m.title}.mp4`);
 }
@@ -100,6 +102,12 @@ export function ApiPlayer({ m, close }: { m: Pick; close: () => void }) {
     setHosted("");
     setSaving("");
     if (m.kind === "link") {
+      const tube = youtubeMovieUrl(m.id);
+      if (tube) {
+        setHosted(`https://www.youtube-nocookie.com/embed/${tube.split("v=")[1]}`);
+        say("YouTube video. Press play inside the frame.");
+        return;
+      }
       say("Opening the link…");
       setSrc({ url: m.id, hls: /\.m3u8(?:[?#]|$)/i.test(m.id) });
       return;
