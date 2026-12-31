@@ -1,6 +1,6 @@
 import activeIds from "@/data/freshflix/visible-movie-ids.json";
 
-/** Owner-controlled outage switch. Keep false while the archive provider is available; rebuild summaries after changing it. */
+/** Temporary owner-requested outage switch. Set false and rebuild summaries to restore the archive. */
 export const MAASOKULUTIMBE_ONLY = false;
 const visibleIds = new Set<number>(activeIds);
 

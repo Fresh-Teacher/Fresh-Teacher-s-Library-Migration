@@ -1,5 +1,13 @@
 # Repository import (Fresh-Teacher/fresh-teacher.github.io)
 
+# FreshTube and Fresh Music featured areas
+- [ ] Add matching swipeable, still-image featured areas using existing lessons and Ugandan music artwork.
+- [ ] Verify controls, navigation, phone/desktop appearance, tests and build checks.
+
+# Fresh TV and Radio featured areas
+- [x] Add FreshFlix-style featured areas with local Ugandan logos, swipe navigation and deliberate Watch/Listen actions.
+- [x] Verify station controls, navigation, phone/desktop appearance and build checks: 49 tests pass; desktop dragging and 360px touch swipes, loaded logos and both station destinations pass. Live stream playback and physical low-budget phones were not checked; preview emits an existing search-input hydration warning.
+
 # Independent Entertainment sections
 
 - [x] Fix the Radio counter destination, export legacy Eddy Kenzo/Kadongo Kamu bookmarks and include Music information pages in the sitemap; 60 focused tests pass, four Music pages render, both old bookmarks return 301 redirects, and all 3,363 sitemap pages have export entries.
@@ -47,7 +55,7 @@
 - [ ] Add the TMDB key so Fresh TV movie details load live (waits on the owner's key).
 - [ ] Check audio/video playback and document downloads.
 - [x] Export existing Fresh TV education collections and lessons; the education export test now passes.
-- [x] Use https://freshteachers.technology for canonical links, structured data, the sitemap and robots.txt; GitHub Pages keeps its own origin.
+- [ ] Update the canonical address (still https://fresh-teacher.github.io) once the final address is chosen.
 - The repository's .github workflows and its roadmap were left in the source repository.
 
 # Fresh Games speed-up (low-data visitors)
@@ -264,17 +272,17 @@
 - [x] Verify desktop and 360px phone appearance, fallback and active animation captions; 12 focused tests pass and build is OK.
 - [ ] Fit the opened fallback book title, price and button (waiting for a screenshot identifying the book; current animation fallback has no button).
 
-# FreshFlix catalog restoration
-- [x] Restore archived Mobifliks movies and Luganda series alongside the imported collection.
-- [x] Rebuild FreshFlix catalog summaries, visible IDs and Entertainment totals: 5,643 movie cards and 990 series.
-- [x] Verify restored search, details, series, saved items, desktop/phone browsing and focused tests; 328 relevant tests pass. The separate existing educational static-export failure remains listed under FreshFlix validation.
+# Restore Mobifliks movies
+- [x] Turn off the temporary imported-only restriction and refresh all catalog summaries: 5,643 movie cards.
+- [x] Verify restored movies in browsing, search, saved lists and detail pages: 72 focused tests pass; desktop/360px search, detail source links, refresh and series navigation pass; build OK.
+- Broader FreshFlix checks: 333 pass; one unrelated educational static-export test fails for the old /freshflix/education/all address. No publishing/export files changed.
+- Actual Mobifliks playback availability was not confirmed; the restored detail page exposes its original provider source.
 
-# Bookshop Library asset replica
-- [x] Reuse the Library entrance, shelf assets, styles and touch interactions in Bookshop; retain its catalog and seller actions.
-- [x] Verify entrance assets, glass shelves, class navigation, search and remembered opening at 1280px, 390px and 360px; recovered textbook animation activates and 49 focused tests pass.
+# FreshFlix featured homepage
+- [x] Match the reference movie carousel and replace the navigation title with the uploaded logo and favicon.
+- [x] Verify carousel controls, loaded backdrops, movie navigation and desktop/phone appearance; 33 focused tests pass, including local browsing when TMDB is unavailable.
+- [x] Save the owner's TMDB key securely and confirm the public movie relay returns current trending movies.
+- [x] Verify current featured titles, swipe browsing, TMDB search and online-failure fallback: 52 focused tests pass; desktop/360px actual swipes, current trending titles, live trailer results and TMDB detail navigation pass. Build OK.
+- [ ] Publish the movie relay and deploy the refreshed GitHub Pages export (requires publishing and production repository deployment).
 
-# Reelplexi in FreshFlix
-- [ ] Add paginated Reelplexi shelves, movie search and detail pages alongside existing catalogs.
-- [ ] Request short-lived playback grants on demand without exposing the main key; support static Pages through the published app.
-- [ ] Verify provider mapping, failure handling, browser navigation and build checks.
-- [ ] Verify live provider playback after Reelplexi removes its Cloudflare browser-signature block (current live test returned error 1010).
+- [x] Explain looping-video data, battery and low-end-phone risks; recommend photos and hold video pending the owner’s choice.
