@@ -24,6 +24,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RadioRouteImport } from './routes/radio'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as StudioRouteImport } from './routes/studio'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TubeRouteImport } from './routes/tube'
 import { Route as TvRouteImport } from './routes/tv'
@@ -95,7 +96,9 @@ import { Route as TvDisclaimerRouteImport } from './routes/tv.disclaimer'
 import { Route as TvPrivacyRouteImport } from './routes/tv.privacy'
 import { Route as TvTermsRouteImport } from './routes/tv.terms'
 import { Route as ApiPublicMovieDataRouteImport } from './routes/api/public/movie-data'
+import { Route as ApiPublicReelplexiRouteImport } from './routes/api/public/reelplexi'
 import { Route as ApiPublicTestDocumentRouteImport } from './routes/api/public/test-document'
+import { Route as ApiStudioSplatRouteImport } from './routes/api/studio/$'
 import { Route as BookshopPostDiscoverTheRoleOfAcademicBookstoresInKampalaRouteImport } from './routes/bookshop.post_.discover-the-role-of-academic-bookstores-in-kampala'
 import { Route as BookshopPostDiscoverTheTopBookshopsKampalaHasToOfferRouteImport } from './routes/bookshop.post_.discover-the-top-bookshops-kampala-has-to-offer'
 import { Route as BookshopPostDiscoverTopAcademicBookshopsInKampalaRouteImport } from './routes/bookshop.post_.discover-top-academic-bookshops-in-kampala'
@@ -123,6 +126,8 @@ import { Route as FreshflixCategorySlugRouteImport } from './routes/freshflix.ca
 import { Route as FreshflixEducationSlugRouteImport } from './routes/freshflix.education.$slug'
 import { Route as FreshflixLessonIdRouteImport } from './routes/freshflix.lesson.$id'
 import { Route as FreshflixMovieIdRouteImport } from './routes/freshflix.movie.$id'
+import { Route as FreshflixReelplexiIndexRouteImport } from './routes/freshflix.reelplexi.index'
+import { Route as FreshflixReelplexiIdRouteImport } from './routes/freshflix.reelplexi.$id'
 import { Route as FreshflixTvIdRouteImport } from './routes/freshflix.tv.$id'
 import { Route as GamesCategorySlugRouteImport } from './routes/games.category.$slug'
 import { Route as GamesGameSlugRouteImport } from './routes/games.game.$slug'
@@ -138,6 +143,7 @@ import { Route as RadioStationStationIdRouteImport } from './routes/radio.statio
 import { Route as TubeEducationSlugRouteImport } from './routes/tube.education.$slug'
 import { Route as TubeLessonIdRouteImport } from './routes/tube.lesson.$id'
 import { Route as ApiPublicSongFileNameRouteImport } from './routes/api.public.song-file.$name'
+import { Route as ApiPublicStudioSplatRouteImport } from './routes/api/public/studio/$'
 import { Route as ApiPublicTestDocumentNameRouteImport } from './routes/api/public/test-document_.$name'
 import { Route as MusicSongArtistIdSongIdRouteImport } from './routes/music.song.$artistId.$songId'
 import { Route as RadioSongArtistIdSongIdRouteImport } from './routes/radio.song.$artistId.$songId'
@@ -215,6 +221,11 @@ const SearchRoute = SearchRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StudioRoute = StudioRouteImport.update({
+  id: '/studio',
+  path: '/studio',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
@@ -572,9 +583,19 @@ const ApiPublicMovieDataRoute = ApiPublicMovieDataRouteImport.update({
   path: '/api/public/movie-data',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicReelplexiRoute = ApiPublicReelplexiRouteImport.update({
+  id: '/api/public/reelplexi',
+  path: '/api/public/reelplexi',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTestDocumentRoute = ApiPublicTestDocumentRouteImport.update({
   id: '/api/public/test-document',
   path: '/api/public/test-document',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStudioSplatRoute = ApiStudioSplatRouteImport.update({
+  id: '/api/studio/$',
+  path: '/api/studio/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BookshopPostDiscoverTheRoleOfAcademicBookstoresInKampalaRoute =
@@ -730,6 +751,16 @@ const FreshflixMovieIdRoute = FreshflixMovieIdRouteImport.update({
   path: '/movie/$id',
   getParentRoute: () => FreshflixRoute,
 } as any)
+const FreshflixReelplexiIndexRoute = FreshflixReelplexiIndexRouteImport.update({
+  id: '/reelplexi/',
+  path: '/reelplexi/',
+  getParentRoute: () => FreshflixRoute,
+} as any)
+const FreshflixReelplexiIdRoute = FreshflixReelplexiIdRouteImport.update({
+  id: '/reelplexi/$id',
+  path: '/reelplexi/$id',
+  getParentRoute: () => FreshflixRoute,
+} as any)
 const FreshflixTvIdRoute = FreshflixTvIdRouteImport.update({
   id: '/tv/$id',
   path: '/tv/$id',
@@ -805,6 +836,11 @@ const ApiPublicSongFileNameRoute = ApiPublicSongFileNameRouteImport.update({
   path: '/api/public/song-file/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStudioSplatRoute = ApiPublicStudioSplatRouteImport.update({
+  id: '/api/public/studio/$',
+  path: '/api/public/studio/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicTestDocumentNameRoute =
   ApiPublicTestDocumentNameRouteImport.update({
     id: '/api/public/test-document_/$name',
@@ -838,6 +874,7 @@ export interface FileRoutesByFullPath {
   '/radio': typeof RadioRouteWithChildren
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/tube': typeof TubeRouteWithChildren
   '/tv': typeof TvRouteWithChildren
@@ -909,7 +946,9 @@ export interface FileRoutesByFullPath {
   '/tube/': typeof TubeIndexRoute
   '/tv/': typeof TvIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
+  '/api/public/reelplexi': typeof ApiPublicReelplexiRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/bookshop/post/discover-the-role-of-academic-bookstores-in-kampala': typeof BookshopPostDiscoverTheRoleOfAcademicBookstoresInKampalaRoute
   '/bookshop/post/discover-the-top-bookshops-kampala-has-to-offer': typeof BookshopPostDiscoverTheTopBookshopsKampalaHasToOfferRoute
   '/bookshop/post/discover-top-academic-bookshops-in-kampala': typeof BookshopPostDiscoverTopAcademicBookshopsInKampalaRoute
@@ -937,6 +976,7 @@ export interface FileRoutesByFullPath {
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
   '/freshflix/movie/$id': typeof FreshflixMovieIdRoute
+  '/freshflix/reelplexi/$id': typeof FreshflixReelplexiIdRoute
   '/freshflix/tv/$id': typeof FreshflixTvIdRoute
   '/games/category/$slug': typeof GamesCategorySlugRoute
   '/games/game/$slug': typeof GamesGameSlugRoute
@@ -951,7 +991,9 @@ export interface FileRoutesByFullPath {
   '/radio/station/$stationId': typeof RadioStationStationIdRoute
   '/tube/education/$slug': typeof TubeEducationSlugRoute
   '/tube/lesson/$id': typeof TubeLessonIdRoute
+  '/freshflix/reelplexi/': typeof FreshflixReelplexiIndexRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document/$name': typeof ApiPublicTestDocumentNameRoute
   '/music/song/$artistId/$songId': typeof MusicSongArtistIdSongIdRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
@@ -967,6 +1009,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/bookshop/about': typeof BookshopAboutRoute
   '/bookshop/blog': typeof BookshopBlogRoute
@@ -1036,7 +1079,9 @@ export interface FileRoutesByTo {
   '/tube': typeof TubeIndexRoute
   '/tv': typeof TvIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
+  '/api/public/reelplexi': typeof ApiPublicReelplexiRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/bookshop/post/discover-the-role-of-academic-bookstores-in-kampala': typeof BookshopPostDiscoverTheRoleOfAcademicBookstoresInKampalaRoute
   '/bookshop/post/discover-the-top-bookshops-kampala-has-to-offer': typeof BookshopPostDiscoverTheTopBookshopsKampalaHasToOfferRoute
   '/bookshop/post/discover-top-academic-bookshops-in-kampala': typeof BookshopPostDiscoverTopAcademicBookshopsInKampalaRoute
@@ -1064,6 +1109,7 @@ export interface FileRoutesByTo {
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
   '/freshflix/movie/$id': typeof FreshflixMovieIdRoute
+  '/freshflix/reelplexi/$id': typeof FreshflixReelplexiIdRoute
   '/freshflix/tv/$id': typeof FreshflixTvIdRoute
   '/games/category/$slug': typeof GamesCategorySlugRoute
   '/games/game/$slug': typeof GamesGameSlugRoute
@@ -1078,7 +1124,9 @@ export interface FileRoutesByTo {
   '/radio/station/$stationId': typeof RadioStationStationIdRoute
   '/tube/education/$slug': typeof TubeEducationSlugRoute
   '/tube/lesson/$id': typeof TubeLessonIdRoute
+  '/freshflix/reelplexi': typeof FreshflixReelplexiIndexRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document/$name': typeof ApiPublicTestDocumentNameRoute
   '/music/song/$artistId/$songId': typeof MusicSongArtistIdSongIdRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
@@ -1100,6 +1148,7 @@ export interface FileRoutesById {
   '/radio': typeof RadioRouteWithChildren
   '/search': typeof SearchRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/studio': typeof StudioRoute
   '/terms': typeof TermsRoute
   '/tube': typeof TubeRouteWithChildren
   '/tv': typeof TvRouteWithChildren
@@ -1171,7 +1220,9 @@ export interface FileRoutesById {
   '/tube/': typeof TubeIndexRoute
   '/tv/': typeof TvIndexRoute
   '/api/public/movie-data': typeof ApiPublicMovieDataRoute
+  '/api/public/reelplexi': typeof ApiPublicReelplexiRoute
   '/api/public/test-document': typeof ApiPublicTestDocumentRoute
+  '/api/studio/$': typeof ApiStudioSplatRoute
   '/bookshop/post_/discover-the-role-of-academic-bookstores-in-kampala': typeof BookshopPostDiscoverTheRoleOfAcademicBookstoresInKampalaRoute
   '/bookshop/post_/discover-the-top-bookshops-kampala-has-to-offer': typeof BookshopPostDiscoverTheTopBookshopsKampalaHasToOfferRoute
   '/bookshop/post_/discover-top-academic-bookshops-in-kampala': typeof BookshopPostDiscoverTopAcademicBookshopsInKampalaRoute
@@ -1199,6 +1250,7 @@ export interface FileRoutesById {
   '/freshflix/education/$slug': typeof FreshflixEducationSlugRoute
   '/freshflix/lesson/$id': typeof FreshflixLessonIdRoute
   '/freshflix/movie/$id': typeof FreshflixMovieIdRoute
+  '/freshflix/reelplexi/$id': typeof FreshflixReelplexiIdRoute
   '/freshflix/tv/$id': typeof FreshflixTvIdRoute
   '/games/category/$slug': typeof GamesCategorySlugRoute
   '/games/game/$slug': typeof GamesGameSlugRoute
@@ -1213,7 +1265,9 @@ export interface FileRoutesById {
   '/radio/station/$stationId': typeof RadioStationStationIdRoute
   '/tube/education/$slug': typeof TubeEducationSlugRoute
   '/tube/lesson/$id': typeof TubeLessonIdRoute
+  '/freshflix/reelplexi/': typeof FreshflixReelplexiIndexRoute
   '/api/public/song-file/$name': typeof ApiPublicSongFileNameRoute
+  '/api/public/studio/$': typeof ApiPublicStudioSplatRoute
   '/api/public/test-document_/$name': typeof ApiPublicTestDocumentNameRoute
   '/music/song/$artistId/$songId': typeof MusicSongArtistIdSongIdRoute
   '/radio/song/$artistId/$songId': typeof RadioSongArtistIdSongIdRoute
@@ -1236,6 +1290,7 @@ export interface FileRouteTypes {
     | '/radio'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/tube'
     | '/tv'
@@ -1307,7 +1362,9 @@ export interface FileRouteTypes {
     | '/tube/'
     | '/tv/'
     | '/api/public/movie-data'
+    | '/api/public/reelplexi'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/bookshop/post/discover-the-role-of-academic-bookstores-in-kampala'
     | '/bookshop/post/discover-the-top-bookshops-kampala-has-to-offer'
     | '/bookshop/post/discover-top-academic-bookshops-in-kampala'
@@ -1335,6 +1392,7 @@ export interface FileRouteTypes {
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
     | '/freshflix/movie/$id'
+    | '/freshflix/reelplexi/$id'
     | '/freshflix/tv/$id'
     | '/games/category/$slug'
     | '/games/game/$slug'
@@ -1349,7 +1407,9 @@ export interface FileRouteTypes {
     | '/radio/station/$stationId'
     | '/tube/education/$slug'
     | '/tube/lesson/$id'
+    | '/freshflix/reelplexi/'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document/$name'
     | '/music/song/$artistId/$songId'
     | '/radio/song/$artistId/$songId'
@@ -1365,6 +1425,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/bookshop/about'
     | '/bookshop/blog'
@@ -1434,7 +1495,9 @@ export interface FileRouteTypes {
     | '/tube'
     | '/tv'
     | '/api/public/movie-data'
+    | '/api/public/reelplexi'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/bookshop/post/discover-the-role-of-academic-bookstores-in-kampala'
     | '/bookshop/post/discover-the-top-bookshops-kampala-has-to-offer'
     | '/bookshop/post/discover-top-academic-bookshops-in-kampala'
@@ -1462,6 +1525,7 @@ export interface FileRouteTypes {
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
     | '/freshflix/movie/$id'
+    | '/freshflix/reelplexi/$id'
     | '/freshflix/tv/$id'
     | '/games/category/$slug'
     | '/games/game/$slug'
@@ -1476,7 +1540,9 @@ export interface FileRouteTypes {
     | '/radio/station/$stationId'
     | '/tube/education/$slug'
     | '/tube/lesson/$id'
+    | '/freshflix/reelplexi'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document/$name'
     | '/music/song/$artistId/$songId'
     | '/radio/song/$artistId/$songId'
@@ -1497,6 +1563,7 @@ export interface FileRouteTypes {
     | '/radio'
     | '/search'
     | '/sitemap.xml'
+    | '/studio'
     | '/terms'
     | '/tube'
     | '/tv'
@@ -1568,7 +1635,9 @@ export interface FileRouteTypes {
     | '/tube/'
     | '/tv/'
     | '/api/public/movie-data'
+    | '/api/public/reelplexi'
     | '/api/public/test-document'
+    | '/api/studio/$'
     | '/bookshop/post_/discover-the-role-of-academic-bookstores-in-kampala'
     | '/bookshop/post_/discover-the-top-bookshops-kampala-has-to-offer'
     | '/bookshop/post_/discover-top-academic-bookshops-in-kampala'
@@ -1596,6 +1665,7 @@ export interface FileRouteTypes {
     | '/freshflix/education/$slug'
     | '/freshflix/lesson/$id'
     | '/freshflix/movie/$id'
+    | '/freshflix/reelplexi/$id'
     | '/freshflix/tv/$id'
     | '/games/category/$slug'
     | '/games/game/$slug'
@@ -1610,7 +1680,9 @@ export interface FileRouteTypes {
     | '/radio/station/$stationId'
     | '/tube/education/$slug'
     | '/tube/lesson/$id'
+    | '/freshflix/reelplexi/'
     | '/api/public/song-file/$name'
+    | '/api/public/studio/$'
     | '/api/public/test-document_/$name'
     | '/music/song/$artistId/$songId'
     | '/radio/song/$artistId/$songId'
@@ -1632,6 +1704,7 @@ export interface RootRouteChildren {
   RadioRoute: typeof RadioRouteWithChildren
   SearchRoute: typeof SearchRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  StudioRoute: typeof StudioRoute
   TermsRoute: typeof TermsRoute
   TubeRoute: typeof TubeRouteWithChildren
   TvRoute: typeof TvRouteWithChildren
@@ -1639,8 +1712,11 @@ export interface RootRouteChildren {
   MoreRepoRoute: typeof MoreRepoRoute
   NewDocumentsCategoryRoute: typeof NewDocumentsCategoryRoute
   ApiPublicMovieDataRoute: typeof ApiPublicMovieDataRoute
+  ApiPublicReelplexiRoute: typeof ApiPublicReelplexiRoute
   ApiPublicTestDocumentRoute: typeof ApiPublicTestDocumentRoute
+  ApiStudioSplatRoute: typeof ApiStudioSplatRoute
   ApiPublicSongFileNameRoute: typeof ApiPublicSongFileNameRoute
+  ApiPublicStudioSplatRoute: typeof ApiPublicStudioSplatRoute
   ApiPublicTestDocumentNameRoute: typeof ApiPublicTestDocumentNameRoute
 }
 
@@ -1749,6 +1825,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/studio': {
+      id: '/studio'
+      path: '/studio'
+      fullPath: '/studio'
+      preLoaderRoute: typeof StudioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -2248,11 +2331,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicMovieDataRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/reelplexi': {
+      id: '/api/public/reelplexi'
+      path: '/api/public/reelplexi'
+      fullPath: '/api/public/reelplexi'
+      preLoaderRoute: typeof ApiPublicReelplexiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/test-document': {
       id: '/api/public/test-document'
       path: '/api/public/test-document'
       fullPath: '/api/public/test-document'
       preLoaderRoute: typeof ApiPublicTestDocumentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/studio/$': {
+      id: '/api/studio/$'
+      path: '/api/studio/$'
+      fullPath: '/api/studio/$'
+      preLoaderRoute: typeof ApiStudioSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/bookshop/post_/discover-the-role-of-academic-bookstores-in-kampala': {
@@ -2444,6 +2541,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FreshflixMovieIdRouteImport
       parentRoute: typeof FreshflixRoute
     }
+    '/freshflix/reelplexi/': {
+      id: '/freshflix/reelplexi/'
+      path: '/reelplexi'
+      fullPath: '/freshflix/reelplexi/'
+      preLoaderRoute: typeof FreshflixReelplexiIndexRouteImport
+      parentRoute: typeof FreshflixRoute
+    }
+    '/freshflix/reelplexi/$id': {
+      id: '/freshflix/reelplexi/$id'
+      path: '/reelplexi/$id'
+      fullPath: '/freshflix/reelplexi/$id'
+      preLoaderRoute: typeof FreshflixReelplexiIdRouteImport
+      parentRoute: typeof FreshflixRoute
+    }
     '/freshflix/tv/$id': {
       id: '/freshflix/tv/$id'
       path: '/tv/$id'
@@ -2547,6 +2658,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/song-file/$name'
       fullPath: '/api/public/song-file/$name'
       preLoaderRoute: typeof ApiPublicSongFileNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/studio/$': {
+      id: '/api/public/studio/$'
+      path: '/api/public/studio/$'
+      fullPath: '/api/public/studio/$'
+      preLoaderRoute: typeof ApiPublicStudioSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/test-document_/$name': {
@@ -2674,7 +2792,9 @@ interface FreshflixRouteChildren {
   FreshflixEducationSlugRoute: typeof FreshflixEducationSlugRoute
   FreshflixLessonIdRoute: typeof FreshflixLessonIdRoute
   FreshflixMovieIdRoute: typeof FreshflixMovieIdRoute
+  FreshflixReelplexiIdRoute: typeof FreshflixReelplexiIdRoute
   FreshflixTvIdRoute: typeof FreshflixTvIdRoute
+  FreshflixReelplexiIndexRoute: typeof FreshflixReelplexiIndexRoute
 }
 
 const FreshflixRouteChildren: FreshflixRouteChildren = {
@@ -2692,7 +2812,9 @@ const FreshflixRouteChildren: FreshflixRouteChildren = {
   FreshflixEducationSlugRoute: FreshflixEducationSlugRoute,
   FreshflixLessonIdRoute: FreshflixLessonIdRoute,
   FreshflixMovieIdRoute: FreshflixMovieIdRoute,
+  FreshflixReelplexiIdRoute: FreshflixReelplexiIdRoute,
   FreshflixTvIdRoute: FreshflixTvIdRoute,
+  FreshflixReelplexiIndexRoute: FreshflixReelplexiIndexRoute,
 }
 
 const FreshflixRouteWithChildren = FreshflixRoute._addFileChildren(
@@ -2873,6 +2995,7 @@ const rootRouteChildren: RootRouteChildren = {
   RadioRoute: RadioRouteWithChildren,
   SearchRoute: SearchRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  StudioRoute: StudioRoute,
   TermsRoute: TermsRoute,
   TubeRoute: TubeRouteWithChildren,
   TvRoute: TvRouteWithChildren,
@@ -2880,8 +3003,11 @@ const rootRouteChildren: RootRouteChildren = {
   MoreRepoRoute: MoreRepoRoute,
   NewDocumentsCategoryRoute: NewDocumentsCategoryRoute,
   ApiPublicMovieDataRoute: ApiPublicMovieDataRoute,
+  ApiPublicReelplexiRoute: ApiPublicReelplexiRoute,
   ApiPublicTestDocumentRoute: ApiPublicTestDocumentRoute,
+  ApiStudioSplatRoute: ApiStudioSplatRoute,
   ApiPublicSongFileNameRoute: ApiPublicSongFileNameRoute,
+  ApiPublicStudioSplatRoute: ApiPublicStudioSplatRoute,
   ApiPublicTestDocumentNameRoute: ApiPublicTestDocumentNameRoute,
 }
 export const routeTree = rootRouteImport
